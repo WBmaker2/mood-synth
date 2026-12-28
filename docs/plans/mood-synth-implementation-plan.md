@@ -435,4 +435,5 @@ mood-synth/
   - E2E 포트를 4391로 분리(다른 프로젝트의 Vite preview와 충돌 방지). `npm run dev`/`preview`는 기본 포트를 그대로 사용
   - 모바일 320px에서 장면 카드가 가로로 넘치던 문제(`min-height`+`aspect-ratio`)와 공유 화면의 그리드 영역 충돌을 수정
 - **배포**: GitHub `WBmaker2/mood-synth` 저장소 생성 → `main` 커밋·푸시 → GitHub Pages 자동 배포 완료. 주소: https://wbmaker2.github.io/mood-synth/
+  - 배포 워크플로(`.github/workflows/deploy.yml`) 실행 성공, 배포 URL에서 로드·소리 재생·공유 링크·서비스 워커·오프라인 새로고침 확인 완료.
 - **남은 선택 사항**: 실제 iOS Safari 기기에서의 소리 잠금 해제·영상 녹화 확인은 배포 후 직접 확인 권장.

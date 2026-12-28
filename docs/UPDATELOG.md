@@ -18,3 +18,4 @@
 - 무드 신스 — GitHub 저장소(`WBmaker2/mood-synth`)를 만들고 GitHub Pages 자동 배포를 설정했습니다.
   - `main` 브랜치에 푸시하면 단위 테스트와 빌드(타입 검사 포함)를 통과한 뒤 `dist/`를 GitHub Pages로 올리는 `.github/workflows/deploy.yml`을 추가했습니다. PR 검사용 `.github/workflows/ci.yml`도 넣었습니다.
   - 배포 주소: https://wbmaker2.github.io/mood-synth/
+  - 배포 URL에서 앱 로드, 외부 요청 0건, 첫 클릭 뒤 소리 재생, 공유 링크(자동 재생 없음), 서비스 워커 프리캐시 10개, 오프라인 새로고침을 확인했습니다.
