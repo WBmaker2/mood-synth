@@ -1,0 +1,27 @@
+{
+  "name": "mood-synth",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "무드 신스 — 슬라이더 4개로 기분을 소리와 하늘·날씨로 합성하는 오프라인 웹 앱",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "icons": "python3 scripts/gen-icons.py",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^26.6.5",
+    "typescript": "^6.0.3",
+    "vite": "^8.3.5",
+    "vitest": "^5.0.5"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}

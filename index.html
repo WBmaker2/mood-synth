@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0a0d1a" />
+    <meta
+      name="description"
+      content="슬라이더 4개로 오늘의 기분을 조절하면 앰비언트 음악과 하늘·날씨 장면이 함께 변하는 기분 합성기. 소리·그림 모두 브라우저에서 만들고 오프라인에서도 동작해요."
+    />
+    <title>무드 신스 — 기분 합성기</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  </head>
+  <body>
+    <div id="app">
+      <div class="boot" role="status" aria-live="polite">무드 신스를 준비하고 있어요…</div>
+    </div>
+    <noscript>
+      <p class="noscript">
+        무드 신스는 소리와 그림을 브라우저에서 직접 만들어요. JavaScript를 켜고 다시 열어 주세요.
+      </p>
+    </noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
