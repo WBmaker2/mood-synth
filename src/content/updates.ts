@@ -57,6 +57,9 @@ export const UPDATES: UpdateEntry[] = [
       "품질·운영: 업데이트 내역 자동 생성(`npm run updates`)·초기 전송 예산 검사(약 82KB, 90KB 이하)·장면 시각 지문·오디오 렌더 지문·soak 테스트·키보드 전용 E2E·크로스 브라우저 확장을 도입하고, CONTRIBUTING·SECURITY·이슈/PR 템플릿·버전 범프 스크립트·태그 릴리스 워크플로를 추가했습니다.",
       "검증: `npm run verify`(타입·린트·업데이트 확인·단위 146개·빌드·예산) 통과, E2E 52개(Chromium 44·Firefox 4·WebKit 4, axe serious/critical 0건) 통과.",
       "배포 주소: https://wbmaker2.github.io/mood-synth/",
+      "무드 신스 v2.0을 GitHub Pages에 배포하고 배포 URL에서 확인했습니다.",
+      "GitHub Actions(업데이트 확인·린트·단위 146개·빌드·초기 전송 예산 82KB·한글 폰트 포함 Chromium E2E 44개)를 통과한 뒤 배포되었고, 배포 주소는 https://wbmaker2.github.io/mood-synth/ 입니다.",
+      "배포 URL에서 v2.0.0 표시, 카드·월페이퍼·임베드·오늘의 무드·기분 팩·레이어 5종, 수업 모드의 기분 보드·딕테이션·타이머·발표 모드, 오프라인 준비 상태를 확인했습니다.",
     ],
   },
 ];

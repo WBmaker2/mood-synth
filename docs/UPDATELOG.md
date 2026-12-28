@@ -18,6 +18,10 @@
   - 검증: `npm run verify`(타입·린트·업데이트 확인·단위 146개·빌드·예산) 통과, E2E 52개(Chromium 44·Firefox 4·WebKit 4, axe serious/critical 0건) 통과.
   - 배포 주소: https://wbmaker2.github.io/mood-synth/
 
+- 무드 신스 v2.0을 GitHub Pages에 배포하고 배포 URL에서 확인했습니다.
+  - GitHub Actions(업데이트 확인·린트·단위 146개·빌드·초기 전송 예산 82KB·한글 폰트 포함 Chromium E2E 44개)를 통과한 뒤 배포되었고, 배포 주소는 https://wbmaker2.github.io/mood-synth/ 입니다.
+  - 배포 URL에서 v2.0.0 표시, 카드·월페이퍼·임베드·오늘의 무드·기분 팩·레이어 5종, 수업 모드의 기분 보드·딕테이션·타이머·발표 모드, 오프라인 준비 상태를 확인했습니다.
+
 ## 2026-12-28
 
 - 무드 신스 — 기분 합성기 설계 문서 초안을 `docs/design/mood-synth.md`에 작성했습니다.
