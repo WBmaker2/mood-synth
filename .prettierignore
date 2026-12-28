@@ -10,3 +10,4 @@ scripts
 *.png
 *.svg
 *.webmanifest
+src/content/updates.ts

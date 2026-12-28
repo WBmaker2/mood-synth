@@ -88,7 +88,7 @@ export function openMixModal(ctx: ViewContext): void {
     previewName.textContent = moodName(mixed, getLocale());
     previewLine.textContent = axisInlineSummary(mixed);
     for (const axis of AXES) chips.get(axis.key)!.textContent = String(mixed[axis.key]);
-    if (previewCtx) renderScene(previewCtx, mixed, 8.4, 'low');
+    if (previewCtx) renderScene(previewCtx, mixed, 8.4, 'low', store.state.settings.sceneTheme);
   };
 
   const modeGroup = el(

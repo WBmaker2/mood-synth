@@ -93,6 +93,18 @@ export function renderListView(root: HTMLElement, ctx: ViewContext): () => void 
         iconSpan('book', 16),
         el('span', { text: t('list.subTeacher') }),
       ),
+      el(
+        'a',
+        { class: 'subnav-link', attrs: { href: '#map' } },
+        iconSpan('sparkle', 16),
+        el('span', { text: t('map.title') }),
+      ),
+      el(
+        'a',
+        { class: 'subnav-link', attrs: { href: '#journey' } },
+        iconSpan('radio', 16),
+        el('span', { text: t('journey.title') }),
+      ),
       mixBtn,
     ),
     el('div', { class: 'list-toolbar' }, searchInput, sortSelect),
@@ -120,7 +132,7 @@ export function renderListView(root: HTMLElement, ctx: ViewContext): () => void 
       el(
         'div',
         { class: 'mood-thumb-wrap' },
-        moodThumb(mood.recipe),
+        moodThumb(mood.recipe, 'mood-thumb', ctx.store.state.settings.sceneTheme),
         el('span', {
           class: 'mood-chip',
           attrs: { 'aria-hidden': 'true' },

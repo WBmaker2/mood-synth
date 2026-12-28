@@ -5,11 +5,21 @@ import { parseRoute } from './app/router';
 import { AppStore } from './app/store';
 import type { Locale, MoodRecipe } from './domain/types';
 import { loadLocale, t } from './i18n';
-import { readSettings, migrateStorage, STORAGE_KEYS } from './storage/local';
+import {
+  readReceived,
+  readSaved,
+  readSettings,
+  readUserPresets,
+  migrateStorage,
+  STORAGE_KEYS,
+} from './storage/local';
 import { openBreathingModal } from './ui/breathing';
-import { BRAND_MARK_SVG, announce, clear, el, iconSpan, toast } from './ui/dom';
+import { buildDiagnostics, recordError } from './ui/diagnostics';
+import { BRAND_MARK_SVG, announce, clear, copyText, el, iconSpan, toast } from './ui/dom';
 import { openHelpModal, openUpdatesModal } from './ui/help';
-import { closeAllModals } from './ui/modal';
+import { setupMediaSession } from './ui/media-session';
+import { closeAllModals, isModalOpen } from './ui/modal';
+import { setupPwa } from './ui/pwa';
 import { replayOnboarding } from './ui/onboarding';
 import { renderCalendarView } from './ui/calendar';
 import { renderListView } from './ui/mood-list';
@@ -19,8 +29,27 @@ import { renderShareView } from './ui/share-view';
 import { renderStudioView } from './ui/studio';
 import { sceneRgb } from './visual/palette';
 
+declare const __APP_VERSION__: string;
+
 const app = document.getElementById('app');
 if (!app) throw new Error('앱 루트(#app)를 찾지 못했어요.');
+
+// ───────────── 공유 대상(share_target)으로 들어온 링크에서 무드 해시 꺼내기 ─────────────
+{
+  try {
+    const params = new URLSearchParams(location.search);
+    const raw = [params.get('url'), params.get('text'), params.get('title')].filter(Boolean).join(' ');
+    const match = /#((?:m|r|j)=1\.[^\s&"'<>]+)/i.exec(raw);
+    if (match) {
+      const url = new URL(location.href);
+      url.hash = `#${match[1]}`;
+      url.search = '';
+      history.replaceState(null, '', url.toString());
+    }
+  } catch {
+    // ignore
+  }
+}
 
 // ───────────── 저장소 마이그레이션·언어·상태·엔진 ─────────────
 migrateStorage();
@@ -50,10 +79,18 @@ const engine = new MoodAudioEngine(store.state.recipe, {
 // 디버그·테스트용 핸들(비밀 정보 없음). E2E에서 AudioContext 상태와 저장 상태를 확인한다.
 declare global {
   interface Window {
-    __moodSynth?: { store: AppStore; engine: MoodAudioEngine };
+    __moodSynth?: {
+      store: AppStore;
+      engine: MoodAudioEngine;
+      copyDiagnostics?: () => Promise<boolean>;
+    };
   }
 }
 window.__moodSynth = { store, engine };
+engine.setLayers(store.state.settings.layers);
+
+// ───────────── 미디어 세션(잠금화면·알림) ─────────────
+setupMediaSession(store, engine);
 
 function applyAmbient(recipe: MoodRecipe): void {
   const info = sceneRgb(recipe);
@@ -82,11 +119,17 @@ const reportGenericError = (): void => {
 window.addEventListener('error', (event) => {
   if (event.message && event.message.includes('ResizeObserver')) return;
   if (event.target && event.target !== window) return; // 리소스 로드 오류는 아래 preloadError에서 처리
+  recordError(event.message || 'window error');
   reportGenericError();
 });
-window.addEventListener('unhandledrejection', () => reportGenericError());
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason;
+  recordError(reason instanceof Error ? reason.message : String(reason ?? 'unhandledrejection'));
+  reportGenericError();
+});
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault();
+  recordError('chunk preload error');
   toast(t('common.chunkError'), { actionLabel: t('common.reload'), onAction: () => location.reload() });
 });
 
@@ -112,9 +155,24 @@ const makeNavLink = (
 
 const helpBtn = el('button', {
   class: 'nav-btn nav-help',
-  attrs: { type: 'button', 'aria-label': t('help.button'), title: t('help.button') },
+  attrs: {
+    type: 'button',
+    'aria-label': t('help.button'),
+    title: t('help.button'),
+    'aria-keyshortcuts': '?',
+  },
   text: '?',
 });
+
+const installBtn = el(
+  'button',
+  {
+    class: 'nav-btn nav-install',
+    attrs: { type: 'button', id: 'install-btn', hidden: true, title: t('pwa.install') },
+  },
+  iconSpan('download', 16),
+  el('span', { class: 'nav-label', text: t('pwa.install') }),
+);
 
 const header = el(
   'header',
@@ -132,6 +190,7 @@ const header = el(
     el(
       'nav',
       { class: 'header-nav', attrs: { 'aria-label': t('shell.mainNav') } },
+      installBtn,
       makeNavLink('list', t('shell.navList'), 'list'),
       makeNavLink('settings', t('shell.navSettings'), 'settings'),
       helpBtn,
@@ -143,12 +202,16 @@ const main = el('main', { class: 'view-root', attrs: { id: 'view', tabindex: '-1
 
 const updatesBtn = el('button', { class: 'link-btn', attrs: { type: 'button' }, text: t('shell.updates') });
 const footerNoteEl = el('span', { text: t('shell.footerNote') });
+const offlineEl = el('span', {
+  class: 'offline-status',
+  attrs: { id: 'offline-status', role: 'status', hidden: true },
+});
 const aboutLinkEl = el('a', { class: 'link-btn', attrs: { href: '#about' }, text: t('about.open') });
 const footer = el(
   'footer',
   { class: 'app-footer' },
   el('p', { class: 'footer-note', text: t('shell.disclaimer') }),
-  el('div', { class: 'footer-meta' }, footerNoteEl, aboutLinkEl, updatesBtn),
+  el('div', { class: 'footer-meta' }, footerNoteEl, offlineEl, aboutLinkEl, updatesBtn),
 );
 
 const skipLink = el('a', { class: 'skip-link', attrs: { href: '#view' }, text: t('shell.skip') });
@@ -157,6 +220,40 @@ skipLink.addEventListener('click', (event) => {
   event.preventDefault();
   main.focus({ preventScroll: false });
 });
+
+// ───────────── PWA 설치·오프라인 상태 ─────────────
+let pwaOffline = false;
+let pwaSwReady = false;
+function renderOfflineStatus(): void {
+  if (pwaOffline) {
+    offlineEl.hidden = false;
+    offlineEl.textContent = t('pwa.offline');
+    offlineEl.classList.add('is-offline');
+    offlineEl.classList.remove('is-ready');
+  } else if (pwaSwReady) {
+    offlineEl.hidden = false;
+    offlineEl.textContent = t('pwa.ready');
+    offlineEl.classList.remove('is-offline');
+    offlineEl.classList.add('is-ready');
+  } else {
+    offlineEl.hidden = true;
+    offlineEl.textContent = '';
+  }
+}
+const pwa = setupPwa({
+  onInstallAvailable: (available) => {
+    installBtn.hidden = !available;
+  },
+  onOfflineChange: (offline) => {
+    pwaOffline = offline;
+    renderOfflineStatus();
+  },
+  onSwReady: () => {
+    pwaSwReady = true;
+    renderOfflineStatus();
+  },
+});
+installBtn.addEventListener('click', () => void pwa.promptInstall());
 
 /** 언어가 바뀌었을 때 헤더·푸터·탭 제목도 새 언어로 맞춘다. */
 function applyShellTexts(): void {
@@ -173,12 +270,17 @@ function applyShellTexts(): void {
   }
   helpBtn.setAttribute('aria-label', t('help.button'));
   helpBtn.setAttribute('title', t('help.button'));
+  const installLabel = installBtn.querySelector('.nav-label');
+  if (installLabel) installLabel.textContent = t('pwa.install');
+  installBtn.setAttribute('aria-label', t('pwa.install'));
+  installBtn.setAttribute('title', t('pwa.install'));
   const disclaimer = footer.querySelector<HTMLElement>('.footer-note');
   if (disclaimer) disclaimer.textContent = t('shell.disclaimer');
   footerNoteEl.textContent = t('shell.footerNote');
   aboutLinkEl.textContent = t('about.open');
   updatesBtn.textContent = t('shell.updates');
   skipLink.textContent = t('shell.skip');
+  renderOfflineStatus();
 }
 
 applyShellTexts();
@@ -233,6 +335,7 @@ store.subscribe((state, prev) => {
   }
   if (state.settings.volume !== prev.settings.volume) engine.setVolume(state.settings.volume);
   if (state.settings.instrument !== prev.settings.instrument) engine.setInstrument(state.settings.instrument);
+  if (state.settings.layers !== prev.settings.layers) engine.setLayers(state.settings.layers);
   if (state.reducedMotion !== prev.reducedMotion) {
     document.documentElement.classList.toggle('reduce-motion', state.reducedMotion);
   }
@@ -241,6 +344,10 @@ store.subscribe((state, prev) => {
     channel?.postMessage({ type: state.playing ? 'play-start' : 'play-stop' });
   }
 });
+
+// 드래그 중 디바운스한 현재 상태 저장을 페이지 이탈·숨김 때 확실히 기록한다.
+window.addEventListener('pagehide', () => store.flushPersist());
+window.addEventListener('beforeunload', () => store.flushPersist());
 
 window.addEventListener('storage', (event) => {
   if (event.key === STORAGE_KEYS.settings) {
@@ -258,6 +365,7 @@ let suspendedForHidden = false;
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    store.flushPersist();
     if (store.state.playing && store.state.settings.pauseWhenHidden) {
       suspendedForHidden = true;
       void engine.suspendForHidden();
@@ -376,6 +484,27 @@ async function renderRoute(): Promise<void> {
         currentCleanup = mod.renderAboutView(main, ctx);
         break;
       }
+      case 'map': {
+        showLoading();
+        const mod = await import('./ui/mood-map');
+        if (token !== routeToken) return;
+        currentCleanup = mod.renderMoodMapView(main, ctx);
+        break;
+      }
+      case 'journey': {
+        showLoading();
+        const mod = await import('./ui/journey');
+        if (token !== routeToken) return;
+        currentCleanup = mod.renderJourneyView(main, ctx, route.payload);
+        break;
+      }
+      case 'relay': {
+        showLoading();
+        const mod = await import('./ui/relay');
+        if (token !== routeToken) return;
+        currentCleanup = mod.renderRelayView(main, ctx, route.payload);
+        break;
+      }
       case 'studio':
       default:
         currentCleanup = renderStudioView(main, ctx, {
@@ -394,6 +523,42 @@ async function renderRoute(): Promise<void> {
 window.addEventListener('hashchange', () => {
   void renderRoute();
 });
+
+// 전역 ‘?’ 단축키: 입력 칸·모달 밖에서 도움말 열기
+window.addEventListener('keydown', (event) => {
+  const helpKey = event.key === '?' || (event.key === '/' && event.shiftKey);
+  if (!helpKey || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (isModalOpen()) return;
+  const target = event.target as HTMLElement | null;
+  if (target && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  event.preventDefault();
+  openHelpModal(ctx);
+});
+
+// 진단 정보 복사 함수를 디버그 핸들에 노출(테스트·설정 화면에서 사용)
+window.__moodSynth.copyDiagnostics = async (): Promise<boolean> => {
+  const text = buildDiagnostics({
+    version: __APP_VERSION__,
+    locale: document.documentElement.lang || 'ko',
+    view: location.hash || '#studio',
+    savedCount: readSaved().length,
+    receivedCount: readReceived().length,
+    presetCount: readUserPresets().length,
+    settingsLanguage: store.state.settings.language,
+    serviceWorker:
+      typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+        ? Boolean(navigator.serviceWorker.controller)
+        : false,
+    online: typeof navigator === 'undefined' ? true : navigator.onLine,
+    audioState: engine.contextState,
+    playing: engine.isPlaying,
+    reducedMotion: store.state.reducedMotion,
+  });
+  const ok = await copyText(text);
+  toast(ok ? t('diagnostics.copied') : t('diagnostics.copyFailed'));
+  return ok;
+};
+
 void renderRoute();
 
 // ───────────── 서비스 워커(PWA)·새 버전 안내 ─────────────

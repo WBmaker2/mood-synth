@@ -191,7 +191,14 @@ test.describe('무드 신스', () => {
 
   test('기분 카드 PNG 다운로드: 파일명 패턴과 1080×1350 크기', async ({ page }) => {
     await openApp(page);
-    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#card-btn').click()]);
+    await page.locator('#card-btn').click();
+    const cardModal = page.locator('.modal-card');
+    await expect(cardModal).toBeVisible();
+    await expect(page.locator('#card-preview')).toBeVisible();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#card-save-btn').click(),
+    ]);
     expect(download.suggestedFilename()).toMatch(/^mood-synth_\d{8}\.png$/);
     const path = await download.path();
     expect(path).toBeTruthy();
@@ -202,6 +209,7 @@ test.describe('무드 신스', () => {
     expect(buffer.readUInt32BE(16)).toBe(1080);
     expect(buffer.readUInt32BE(20)).toBe(1350);
     await expect(page.locator('.toast').last()).toContainText('기분 카드 PNG를 저장했어요');
+    await expect(cardModal).toHaveCount(0);
 
     // 카드 날짜 표시 설정을 끄면 날짜 없이도 저장된다.
     await page.locator('a[data-nav="settings"]').click();
@@ -209,7 +217,11 @@ test.describe('무드 신스', () => {
     await page.locator('a[data-nav="list"]').click();
     await page.locator('.back-btn').click();
     await expect(page.locator('#mood-name')).toBeVisible();
-    const [download2] = await Promise.all([page.waitForEvent('download'), page.locator('#card-btn').click()]);
+    await page.locator('#card-btn').click();
+    const [download2] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#card-save-btn').click(),
+    ]);
     expect(download2.suggestedFilename()).toMatch(/^mood-synth_\d{8}\.png$/);
   });
 

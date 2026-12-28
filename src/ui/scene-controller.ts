@@ -1,9 +1,10 @@
-import type { MoodRecipe, Quality } from '../domain/types';
+import type { MoodRecipe, Quality, SceneTheme } from '../domain/types';
 import { renderScene } from '../visual/mood-scene';
 
 export interface SceneViewOptions {
   getReducedMotion: () => boolean;
   getQuality: () => Quality;
+  getTheme?: () => SceneTheme;
   onSlowFrame?: () => void;
 }
 
@@ -144,12 +145,13 @@ export class SceneView {
     const ctx = this.ctx;
     if (!ctx || this.canvas.width < 2 || this.canvas.height < 2) return;
     this.lastTime = time;
+    const theme = this.opts.getTheme?.() ?? 'hill';
     if (!measure) {
-      renderScene(ctx, this.recipe, time, this.opts.getQuality());
+      renderScene(ctx, this.recipe, time, this.opts.getQuality(), theme);
       return;
     }
     const t0 = performance.now();
-    renderScene(ctx, this.recipe, time, this.opts.getQuality());
+    renderScene(ctx, this.recipe, time, this.opts.getQuality(), theme);
     const duration = performance.now() - t0;
     this.samples.push(duration);
     if (this.samples.length >= SLOW_FRAME_SAMPLES) {

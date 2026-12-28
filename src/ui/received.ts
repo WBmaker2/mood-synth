@@ -7,6 +7,8 @@ import { readReceived, writeReceived } from '../storage/local';
 import { weatherLabel, weatherOf } from '../visual/palette';
 import { clear, el, iconSpan, toast } from './dom';
 import { confirmDialog } from './modal';
+import { openReplyComposer } from './relay-compose';
+import { openSimilarModal } from './similar';
 import { moodThumb } from './thumb';
 
 function sortedReceived(): ReceivedMood[] {
@@ -93,7 +95,7 @@ export function renderReceivedView(root: HTMLElement, ctx: ViewContext): () => v
           el(
             'div',
             { class: 'mood-thumb-wrap' },
-            moodThumb(mood.recipe),
+            moodThumb(mood.recipe, 'mood-thumb', ctx.store.state.settings.sceneTheme),
             el('span', {
               class: 'mood-chip',
               attrs: { 'aria-hidden': 'true' },
@@ -122,6 +124,26 @@ export function renderReceivedView(root: HTMLElement, ctx: ViewContext): () => v
                 },
                 iconSpan('refresh', 15),
                 el('span', { text: t('received.openStudio') }),
+              ),
+              el(
+                'button',
+                {
+                  class: 'btn btn-soft btn-small',
+                  attrs: { type: 'button' },
+                  dataset: { action: 'reply', id: mood.id },
+                },
+                iconSpan('heart', 15),
+                el('span', { text: t('relay.replyButton') }),
+              ),
+              el(
+                'button',
+                {
+                  class: 'btn btn-soft btn-small',
+                  attrs: { type: 'button' },
+                  dataset: { action: 'similar', id: mood.id },
+                },
+                iconSpan('sparkle', 15),
+                el('span', { text: t('similar.button') }),
               ),
               el(
                 'button',
@@ -221,7 +243,13 @@ export function renderReceivedView(root: HTMLElement, ctx: ViewContext): () => v
       }
       const { action, id } = target.dataset;
       if (action === 'open' && id) openMood(id);
-      else if (action === 'delete' && id) void deleteMood(id);
+      else if (action === 'reply' && id) {
+        const mood = readReceived().find((m) => m.id === id);
+        if (mood) openReplyComposer(ctx, { recipe: mood.recipe, name: mood.name });
+      } else if (action === 'similar' && id) {
+        const mood = readReceived().find((m) => m.id === id);
+        if (mood) openSimilarModal(ctx, { recipe: mood.recipe, name: mood.name });
+      } else if (action === 'delete' && id) void deleteMood(id);
       else if (action === 'clear-all') void clearAll();
     },
     { signal },

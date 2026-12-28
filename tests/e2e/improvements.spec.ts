@@ -256,15 +256,21 @@ test.describe('v1.1 개선 기능', () => {
     await page.locator('#video-btn').click();
     const modal = page.locator('.modal-video');
     await expect(modal).toBeVisible();
-    await expect(modal.locator('.radio-title')).toHaveText([
+    await expect(modal.locator('.radio-title')).toContainText([
       '지금 화면 그대로',
       '세로형 기분 카드 (1080×1350)',
+      '정사각형 (1080×1080)',
+      '15초',
+      '30초',
+      '60초',
       '표준 화질',
       '가벼움 (작은 파일)',
     ]);
     await page.locator('#video-format-portrait').check();
+    await page.locator('#video-duration-30').check();
     await page.locator('#video-quality-light').check();
     await expect(page.locator('#video-format-portrait')).toBeChecked();
+    await expect(page.locator('#video-duration-30')).toBeChecked();
     await expect(page.locator('#video-quality-light')).toBeChecked();
     await modal.locator('.modal-actions .btn-secondary').click();
     await expect(modal).toHaveCount(0);
@@ -526,7 +532,9 @@ test.describe('v1.1 개선 기능', () => {
     await page.evaluate(() => {
       location.hash = '#teacher';
     });
-    await expect(page.locator('.teacher-sheet')).toHaveCount(3);
+    await expect(page.locator('.teacher-sheet')).toHaveCount(7);
+    await expect(page.locator('.sheet-diary')).toBeVisible();
+    await expect(page.locator('.sheet-subject')).toHaveCount(3);
     await page.evaluate(() => {
       location.hash = '#studio';
     });

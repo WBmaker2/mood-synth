@@ -1,4 +1,4 @@
-import qrcode from 'qrcode-generator';
+import { drawQrToCanvas } from '../export/qr-draw';
 import { t } from '../i18n';
 import { copyText, el, iconSpan, toast } from './dom';
 import { openModal } from './modal';
@@ -7,11 +7,6 @@ const QUIET_ZONE = 4;
 
 /** 공유 링크를 QR 코드 캔버스로 그린다(흰 배경·검정 모듈·조용한 여백 4모듈). */
 export function drawQrCanvas(text: string, size = 248): HTMLCanvasElement {
-  const qr = qrcode(0, 'M');
-  qr.addData(text);
-  qr.make();
-  const count = qr.getModuleCount();
-  const total = count + QUIET_ZONE * 2;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -20,18 +15,7 @@ export function drawQrCanvas(text: string, size = 248): HTMLCanvasElement {
   if (!ctx) return canvas;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = '#0a0d1a';
-  const cell = size / total;
-  for (let row = 0; row < count; row += 1) {
-    for (let col = 0; col < count; col += 1) {
-      if (!qr.isDark(row, col)) continue;
-      const x = Math.floor((col + QUIET_ZONE) * cell);
-      const y = Math.floor((row + QUIET_ZONE) * cell);
-      const x2 = Math.floor((col + QUIET_ZONE + 1) * cell);
-      const y2 = Math.floor((row + QUIET_ZONE + 1) * cell);
-      ctx.fillRect(x, y, Math.max(1, x2 - x), Math.max(1, y2 - y));
-    }
-  }
+  drawQrToCanvas(ctx, text, 0, 0, size, { quiet: QUIET_ZONE, fillBackground: false });
   return canvas;
 }
 

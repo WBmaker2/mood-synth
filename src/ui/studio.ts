@@ -1,64 +1,74 @@
-import { deriveAudioParams } from '../audio/mapping';
 import type { ViewContext } from '../app/context';
 import { axisSummary, moodLine, moodName } from '../domain/name';
-import { AXES, PRESETS, makeId, presetForRecipe } from '../domain/recipe';
+import { AXES, MAX_NOTE, PRESETS, makeId, presetForRecipe } from '../domain/recipe';
 import { buildShareUrl, encodeShare } from '../domain/share';
-import type { AxisKey, PresetId, SavedMood } from '../domain/types';
-import { cardFilename, downloadCard, renderCardCanvas } from '../export/card';
-import { downloadBlob } from '../export/download';
-import { MoodVideoRecorder, videoFilename, videoSupport } from '../export/video';
-import { loopSeconds, renderOfflineWav, wavFilename, wavSupported } from '../export/wav';
+import type { AxisKey, LayerMix, MoodRecipe, PresetId, SavedMood } from '../domain/types';
 import { getLocale, t } from '../i18n';
 import { axisLabel, presetLabel } from '../i18n/labels';
-import { renderScene } from '../visual/mood-scene';
+import { readUserPresets } from '../storage/local';
 import { sceneDescription, sceneGradient, sceneRgb, weatherLabel } from '../visual/palette';
+import { openDailyModal } from './daily';
 import { announce, copyText, el, iconSpan, toast } from './dom';
-import { openModal, type ModalHandle } from './modal';
+import { openEmbedModal } from './embed';
+import { isModalOpen } from './modal';
 import { createOnboardingCard, shouldShowOnboarding } from './onboarding';
+import { openPackModal, openPresetManagerModal } from './presets';
 import { saveMoodWithLimit } from './save-flow';
 import { SceneView } from './scene-controller';
 import { animateAxisValues, createSliders, type AxisValues } from './sliders';
+import type { StudioExportApi } from './studio-export';
+import { SpectrumView } from './visualizer';
+
+function videoSupportedHere(): boolean {
+  if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined') return false;
+  if (
+    typeof HTMLCanvasElement === 'undefined' ||
+    typeof HTMLCanvasElement.prototype.captureStream !== 'function'
+  ) {
+    return false;
+  }
+  for (const mime of [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4',
+    'video/webm;codecs=vp9,opus',
+    'video/webm',
+  ]) {
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) return true;
+    } catch {
+      // try next
+    }
+  }
+  return false;
+}
+
+function wavSupportedHere(): boolean {
+  if (typeof OfflineAudioContext !== 'undefined') return true;
+  return (
+    typeof (globalThis as unknown as { webkitOfflineAudioContext?: unknown }).webkitOfflineAudioContext ===
+    'function'
+  );
+}
 
 export interface StudioOptions {
   invalidShare?: boolean;
 }
 
-type VideoFormat = 'screen' | 'portrait';
-type VideoQuality = 'standard' | 'light';
-type WavModeChoice = 'fixed' | 'loop';
-
-interface RadioRow {
-  row: HTMLLabelElement;
-  input: HTMLInputElement;
-}
-
-function radioRow(
-  name: string,
-  value: string,
-  checked: boolean,
-  title: string,
-  hint?: string,
-  id?: string,
-): RadioRow {
-  const input = el('input', { attrs: { type: 'radio', name, value, ...(id ? { id } : {}) } });
-  input.checked = checked;
-  const row = el(
-    'label',
-    { class: 'radio-row' },
-    input,
-    el(
-      'span',
-      { class: 'radio-text' },
-      el('span', { class: 'radio-title', text: title }),
-      hint ? el('span', { class: 'radio-hint', text: hint }) : null,
-    ),
-  );
-  return { row, input };
-}
+const LAYER_KEYS: readonly {
+  key: keyof LayerMix;
+  labelKey: 'layers.pad' | 'layers.melody' | 'layers.bell' | 'layers.drone' | 'layers.noise';
+}[] = [
+  { key: 'pad', labelKey: 'layers.pad' },
+  { key: 'melody', labelKey: 'layers.melody' },
+  { key: 'bell', labelKey: 'layers.bell' },
+  { key: 'drone', labelKey: 'layers.drone' },
+  { key: 'noise', labelKey: 'layers.noise' },
+];
 
 /**
- * 스튜디오 화면: 장면 · 기분 이름 · 슬라이더 4개 · 프리셋 · 메모 · 듣기/저장/공유/내보내기.
- * 소리는 오직 ‘기분 듣기’ 버튼으로만 시작한다.
+ * 스튜디오 화면: 장면 · 기분 이름 · 슬라이더 4개 · 프리셋(기본·내 프리셋·팩·오늘의 무드) ·
+ * 레이어/스펙트럼 · 메모 · 듣기/저장/공유/내보내기.
+ * 소리는 오직 ‘기분 듣기’ 버튼(또는 Space)으로만 시작한다.
  */
 export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: StudioOptions = {}): () => void {
   const { store, engine } = ctx;
@@ -72,15 +82,6 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     canShare?: (data?: ShareData) => boolean;
   };
   const canNativeShare = typeof nav.share === 'function';
-  const canShareFiles = (() => {
-    try {
-      if (typeof nav.share !== 'function' || typeof nav.canShare !== 'function') return false;
-      const probe = new File(['x'], 'probe.png', { type: 'image/png' });
-      return nav.canShare({ files: [probe] });
-    } catch {
-      return false;
-    }
-  })();
 
   // ───────────── DOM ─────────────
   const onboardingHost = el('div', { class: 'onboarding-host' });
@@ -223,14 +224,14 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     class: 'preset-row',
     attrs: { role: 'group', 'aria-label': t('studio.presets') },
   });
-  for (const preset of PRESETS) {
+  PRESETS.forEach((preset, index) => {
     const swatch = el('span', { class: 'preset-swatch', attrs: { 'aria-hidden': 'true' } });
     swatch.style.setProperty('background', sceneGradient({ ...preset.recipe, seed: 0 }));
     const btn = el(
       'button',
       {
         class: 'preset-chip',
-        attrs: { type: 'button', 'aria-pressed': 'false' },
+        attrs: { type: 'button', 'aria-pressed': 'false', 'aria-keyshortcuts': String(index + 1) },
         dataset: { preset: preset.id },
       },
       swatch,
@@ -238,19 +239,93 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     );
     presetButtons.set(preset.id, btn);
     presetRow.appendChild(btn);
-  }
-  const noteInput = el('input', {
-    class: 'text-input',
+  });
+  const userPresetHost = el('div', { class: 'preset-row user-preset-chips' });
+  const userPresetButtons: Array<{ btn: HTMLButtonElement; recipe: MoodRecipe }> = [];
+  const dailyBtn = el(
+    'button',
+    { class: 'btn btn-soft btn-small', attrs: { type: 'button', id: 'daily-btn' } },
+    iconSpan('sparkle', 15),
+    el('span', { text: t('daily.button') }),
+  );
+  const packBtn = el(
+    'button',
+    { class: 'btn btn-soft btn-small', attrs: { type: 'button', id: 'pack-btn' } },
+    iconSpan('heart', 15),
+    el('span', { text: t('packs.button') }),
+  );
+  const managePresetBtn = el(
+    'button',
+    { class: 'btn btn-ghost btn-small', attrs: { type: 'button', id: 'preset-manage-btn' } },
+    iconSpan('save', 15),
+    el('span', { text: t('presets.button') }),
+  );
+
+  // 레이어 + 스펙트럼
+  const layerInputs = new Map<keyof LayerMix, HTMLInputElement>();
+  let spectrumToggle: HTMLInputElement;
+  const layerPanel = el(
+    'details',
+    { class: 'layer-panel' },
+    el('summary', { class: 'layer-summary', text: t('layers.title') }),
+    el(
+      'div',
+      { class: 'layer-toggles' },
+      LAYER_KEYS.map((item) => {
+        const input = el('input', {
+          attrs: { type: 'checkbox', id: `layer-${item.key}`, 'data-layer': item.key },
+        });
+        input.checked = initial.settings.layers[item.key];
+        input.addEventListener('change', () => {
+          const prev = store.state.settings.layers;
+          store.updateSettings({ layers: { ...prev, [item.key]: input.checked } });
+        });
+        layerInputs.set(item.key, input);
+        return el(
+          'label',
+          { class: 'layer-chip', attrs: { for: `layer-${item.key}` } },
+          input,
+          el('span', { text: t(item.labelKey) }),
+        );
+      }),
+    ),
+    el(
+      'label',
+      { class: 'switch-row spectrum-row', attrs: { for: 'spectrum-toggle' } },
+      (() => {
+        const input = el('input', { attrs: { type: 'checkbox', id: 'spectrum-toggle' } });
+        spectrumToggle = input;
+        return input;
+      })(),
+      el(
+        'span',
+        { class: 'switch-text' },
+        el('span', { class: 'switch-title', text: t('spectrum.toggle') }),
+        el('span', { class: 'switch-hint', text: t('spectrum.hint') }),
+      ),
+    ),
+    el('canvas', {
+      class: 'spectrum-canvas',
+      attrs: { id: 'spectrum-canvas', width: 300, height: 60, 'aria-hidden': 'true', hidden: true },
+    }),
+  );
+
+  const noteInput = el('textarea', {
+    class: 'text-input note-input',
     attrs: {
       id: 'mood-note',
-      type: 'text',
-      maxlength: 40,
+      rows: 2,
+      maxlength: MAX_NOTE,
       autocomplete: 'off',
       placeholder: t('studio.notePlaceholder'),
       'aria-describedby': 'note-hint',
     },
   });
-  const noteCount = el('span', { class: 'note-count', attrs: { 'aria-hidden': 'true' }, text: '0 / 40' });
+  const noteCount = el('span', {
+    class: 'note-count',
+    attrs: { 'aria-hidden': 'true' },
+    text: `0 / ${MAX_NOTE}`,
+  });
   const controls = el(
     'section',
     { class: 'controls panel', attrs: { 'aria-label': t('studio.controlsLabel') } },
@@ -260,7 +335,10 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
       { class: 'presets' },
       el('h3', { class: 'section-label', text: t('studio.presets') }),
       presetRow,
+      userPresetHost,
+      el('div', { class: 'preset-tools' }, dailyBtn, packBtn, managePresetBtn),
     ),
+    layerPanel,
     el(
       'div',
       { class: 'note-field' },
@@ -304,12 +382,18 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     iconSpan('sparkle', 16),
     el('span', { text: t('mix.button') }),
   );
+  const embedBtn = el(
+    'button',
+    { class: 'btn btn-soft btn-small', attrs: { type: 'button', id: 'embed-btn' } },
+    iconSpan('book', 16),
+    el('span', { text: t('embed.button') }),
+  );
   const shareBox = el(
     'div',
     { class: 'share-box' },
     el('p', { class: 'share-box-label', text: t('studio.shareCodeLabel') }),
     shareCodeEl,
-    el('div', { class: 'share-row' }, shareCopyBtn, shareNativeBtn, qrBtn, mixBtn),
+    el('div', { class: 'share-row' }, shareCopyBtn, shareNativeBtn, qrBtn, mixBtn, embedBtn),
     el('p', { class: 'field-hint', text: t('studio.shareHint') }),
   );
 
@@ -319,20 +403,23 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     'button',
     {
       class: 'btn btn-primary btn-lg btn-pulse',
-      attrs: { type: 'button', id: 'listen-btn', 'aria-pressed': 'false' },
+      attrs: { type: 'button', id: 'listen-btn', 'aria-pressed': 'false', 'aria-keyshortcuts': 'Space' },
     },
     listenIconHost,
     listenLabel,
   );
   const saveBtn = el(
     'button',
-    { class: 'btn btn-secondary btn-lg', attrs: { type: 'button', id: 'save-btn' } },
+    {
+      class: 'btn btn-secondary btn-lg',
+      attrs: { type: 'button', id: 'save-btn', 'aria-keyshortcuts': 'S' },
+    },
     iconSpan('save', 18),
     el('span', { text: t('studio.save') }),
   );
   const variationBtn = el(
     'button',
-    { class: 'btn btn-soft', attrs: { type: 'button', id: 'variation-btn' } },
+    { class: 'btn btn-soft', attrs: { type: 'button', id: 'variation-btn', 'aria-keyshortcuts': 'N' } },
     iconSpan('shuffle', 17),
     el('span', { text: t('studio.variation') }),
   );
@@ -342,23 +429,29 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     iconSpan('image', 17),
     el('span', { text: t('studio.cardPng') }),
   );
-  const cardShareBtn = el(
-    'button',
-    { class: 'btn btn-soft', attrs: { type: 'button', id: 'card-share-btn', hidden: !canShareFiles } },
-    iconSpan('share', 17),
-    el('span', { text: t('studio.cardShare') }),
-  );
   const videoBtn = el(
     'button',
-    { class: 'btn btn-soft', attrs: { type: 'button', id: 'video-btn', hidden: !videoSupport().supported } },
+    {
+      class: 'btn btn-soft',
+      attrs: { type: 'button', id: 'video-btn', hidden: !videoSupportedHere() },
+    },
     iconSpan('video', 17),
     el('span', { text: t('studio.video') }),
   );
   const wavBtn = el(
     'button',
-    { class: 'btn btn-soft', attrs: { type: 'button', id: 'wav-btn', hidden: !wavSupported() } },
+    {
+      class: 'btn btn-soft',
+      attrs: { type: 'button', id: 'wav-btn', hidden: !wavSupportedHere() },
+    },
     iconSpan('wave', 17),
     el('span', { text: t('studio.wav') }),
+  );
+  const wallpaperBtn = el(
+    'button',
+    { class: 'btn btn-soft', attrs: { type: 'button', id: 'wallpaper-btn' } },
+    iconSpan('image', 17),
+    el('span', { text: t('wallpaper.button') }),
   );
   const breathBtn = el(
     'button',
@@ -377,7 +470,7 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     { class: 'actions panel', attrs: { 'aria-label': t('studio.actionsLabel') } },
     shareBox,
     el('div', { class: 'actions-primary' }, listenBtn, saveBtn),
-    el('div', { class: 'action-grid' }, variationBtn, cardBtn, cardShareBtn, videoBtn, wavBtn, breathBtn),
+    el('div', { class: 'action-grid' }, variationBtn, cardBtn, videoBtn, wavBtn, wallpaperBtn, breathBtn),
     audioNote,
   );
 
@@ -396,6 +489,7 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
   const sceneView = new SceneView(canvas, initial.recipe, {
     getReducedMotion: () => store.state.reducedMotion,
     getQuality: () => store.state.settings.quality,
+    getTheme: () => store.state.settings.sceneTheme,
     onSlowFrame: () => {
       if (store.state.settings.quality === 'high') {
         store.updateSettings({ quality: 'low' });
@@ -404,11 +498,58 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     },
   });
 
+  // ───────────── 스펙트럼·내보내기 ─────────────
+  const spectrumCanvas = layerPanel.querySelector<HTMLCanvasElement>('#spectrum-canvas')!;
+  const spectrumView = new SpectrumView(spectrumCanvas, {
+    getAnalyser: () => engine.getAnalyser(),
+    getPlaying: () => store.state.playing,
+    getReducedMotion: () => store.state.reducedMotion,
+  });
+  let spectrumOn = false;
+  const syncSpectrum = (): void => {
+    spectrumCanvas.hidden = !spectrumOn;
+    if (spectrumOn) spectrumView.setEnabled(true);
+    else spectrumView.setEnabled(false);
+  };
+  spectrumToggle.addEventListener('change', () => {
+    spectrumOn = spectrumToggle.checked;
+    syncSpectrum();
+  });
+
+  let wavBusy = false;
+  let exportApi: StudioExportApi | null = null;
+  const ensureExportApi = (): Promise<StudioExportApi> => {
+    if (exportApi) return Promise.resolve(exportApi);
+    return import('./studio-export').then((m) => {
+      exportApi = m.createStudioExport({
+        ctx,
+        canvas,
+        sceneView,
+        signal,
+        onWavBusyChange: (busy) => {
+          wavBusy = busy;
+          const label = wavBtn.querySelector('span:last-child');
+          if (label) label.textContent = busy ? t('wav.busy') : t('studio.wav');
+          syncLockState();
+        },
+      });
+      return exportApi;
+    });
+  };
+  const openExport = (
+    action: keyof Pick<
+      StudioExportApi,
+      'openCardDialog' | 'openVideoDialog' | 'openWavDialog' | 'openWallpaperDialog'
+    >,
+  ): void => {
+    void ensureExportApi()
+      .then((api) => api[action]())
+      .catch(() => toast(t('common.chunkError')));
+  };
+
   // ───────────── 상태 동기화 ─────────────
   let editorOpen = false;
-  let wavBusy = false;
   let starting = false;
-  let recordingAbort: AbortController | null = null;
   let nameDebounce: ReturnType<typeof setTimeout> | null = null;
   let cancelPresetAnim: (() => void) | null = null;
 
@@ -427,22 +568,29 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
       saveBtn,
       variationBtn,
       cardBtn,
-      cardShareBtn,
       videoBtn,
       wavBtn,
+      wallpaperBtn,
       breathBtn,
       shareCopyBtn,
       shareNativeBtn,
       qrBtn,
       mixBtn,
+      embedBtn,
       nameEditBtn,
       lockResetBtn,
+      dailyBtn,
+      packBtn,
+      managePresetBtn,
       ...presetButtons.values(),
+      ...userPresetButtons.map((item) => item.btn),
+      spectrumToggle,
+      ...layerInputs.values(),
     ];
     for (const node of lockables) node.disabled = locked;
     listenBtn.disabled = locked || !audioSupported;
     wavBtn.disabled = locked || wavBusy;
-    for (const input of Array.from(sliders.root.querySelectorAll<HTMLInputElement>('input[type="range"]'))) {
+    for (const input of Array.from(sliders.root.querySelectorAll<HTMLInputElement>('input'))) {
       input.disabled = locked;
     }
     controls.classList.toggle('is-locked', locked);
@@ -457,7 +605,7 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     nameEl.textContent = s.name;
     nameEl.classList.toggle('long-name', Array.from(s.name).length > 12);
     moodLineEl.textContent = moodLine(r, locale);
-    canvas.setAttribute('aria-label', sceneDescription(r, locale));
+    canvas.setAttribute('aria-label', sceneDescription(r, locale, s.settings.sceneTheme));
     sceneBadge.textContent = `${info.skyName} · ${weatherLabel(info.weather, locale)}`;
     head.style.setProperty('--head-top', info.top);
     head.style.setProperty('--head-bottom', info.bottom);
@@ -469,6 +617,15 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
 
     const activePreset = presetForRecipe(r);
     for (const [id, btn] of presetButtons) btn.setAttribute('aria-pressed', String(id === activePreset));
+    for (const item of userPresetButtons) {
+      const p = item.recipe;
+      const active =
+        p.energy === r.energy &&
+        p.temperature === r.temperature &&
+        p.brightness === r.brightness &&
+        p.weight === r.weight;
+      item.btn.setAttribute('aria-pressed', String(active));
+    }
 
     nameEditBtn.setAttribute('aria-expanded', String(editorOpen));
     nameEditLabel.textContent = editorOpen
@@ -480,11 +637,46 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     lockChip.hidden = !(s.nameLocked && !editorOpen);
 
     if (document.activeElement !== noteInput) noteInput.value = s.note;
-    noteCount.textContent = `${Array.from(noteInput.value).length} / 40`;
+    noteCount.textContent = `${Array.from(noteInput.value).length} / ${MAX_NOTE}`;
+
+    for (const [key, input] of layerInputs) input.checked = s.settings.layers[key];
 
     sceneView.setRecipe(r);
     syncPlayButton();
     syncLockState();
+  };
+
+  // ───────────── 사용자 프리셋 칩 ─────────────
+  const renderUserPresetChips = (): void => {
+    userPresetHost.replaceChildren();
+    userPresetButtons.length = 0;
+    for (const preset of readUserPresets()) {
+      const swatch = el('span', { class: 'preset-swatch', attrs: { 'aria-hidden': 'true' } });
+      swatch.style.setProperty('background', sceneGradient({ ...preset.recipe, seed: 0 }));
+      const btn = el(
+        'button',
+        {
+          class: 'preset-chip user-preset-chip',
+          attrs: { type: 'button', 'aria-pressed': 'false' },
+          dataset: { userPreset: preset.id },
+        },
+        swatch,
+        el('span', { text: preset.name }),
+      );
+      btn.addEventListener(
+        'click',
+        () => {
+          if (store.state.recording) return;
+          applyToRecipe(preset.recipe, preset.recipe.seed);
+        },
+        { signal },
+      );
+      userPresetButtons.push({ btn, recipe: preset.recipe });
+      userPresetHost.appendChild(btn);
+    }
+    if (userPresetButtons.length > 0) {
+      syncVisuals();
+    }
   };
 
   // ───────────── 동작 ─────────────
@@ -493,6 +685,52 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
       cancelPresetAnim();
       cancelPresetAnim = null;
     }
+  };
+
+  const currentAxes = (): AxisValues => {
+    const r = store.state.recipe;
+    return { energy: r.energy, temperature: r.temperature, brightness: r.brightness, weight: r.weight };
+  };
+
+  /** 축(과 선택적 시드)을 부드럽게 적용한다. 모션 줄이기면 즉시. */
+  const applyToRecipe = (target: Omit<MoodRecipe, 'seed'> | MoodRecipe, seed?: number): void => {
+    cancelPreset();
+    const from = currentAxes();
+    const to: AxisValues = {
+      energy: target.energy,
+      temperature: target.temperature,
+      brightness: target.brightness,
+      weight: target.weight,
+    };
+    if (seed !== undefined) store.setSeed(seed);
+    if (store.state.reducedMotion) {
+      store.setAxes(to);
+      return;
+    }
+    cancelPresetAnim = animateAxisValues(from, to, 320, (values) => {
+      store.setAxes(values);
+    });
+  };
+
+  const applyNamedPreset = (presetId: PresetId): void => {
+    const preset = PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const to: AxisValues = { ...preset.recipe };
+    cancelPreset();
+    const from = currentAxes();
+    if (store.state.reducedMotion) {
+      store.applyPreset(preset.id);
+      announce(
+        t('studio.presetApplied', {
+          name: presetLabel(preset.id),
+          mood: moodName({ ...from, ...to }, locale),
+        }),
+      );
+      return;
+    }
+    cancelPresetAnim = animateAxisValues(from, to, 320, (values) => {
+      store.setAxes(values);
+    });
   };
 
   const closeNameEditor = (): void => {
@@ -562,250 +800,6 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     toast(t('studio.variationToast'));
   };
 
-  const handleCard = async (): Promise<void> => {
-    if (store.state.recording) return;
-    try {
-      const s = store.state;
-      const now = new Date();
-      const card = renderCardCanvas(s.recipe, {
-        name: s.name,
-        date: s.settings.showDateOnCard ? now : null,
-        sceneTime: sceneView.currentTime(),
-        locale,
-      });
-      await downloadCard(card, cardFilename(now));
-      toast(t('studio.cardSaved'));
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t('studio.cardFailed'));
-    }
-  };
-
-  const handleCardShare = async (): Promise<void> => {
-    if (store.state.recording || typeof nav.share !== 'function') return;
-    try {
-      const s = store.state;
-      const now = new Date();
-      const card = renderCardCanvas(s.recipe, {
-        name: s.name,
-        date: s.settings.showDateOnCard ? now : null,
-        sceneTime: sceneView.currentTime(),
-        locale,
-      });
-      const blob = await new Promise<Blob | null>((resolve) => {
-        try {
-          card.toBlob(resolve, 'image/png');
-        } catch {
-          resolve(null);
-        }
-      });
-      if (!blob) throw new Error('blob');
-      const file = new File([blob], cardFilename(now), { type: 'image/png' });
-      if (typeof nav.canShare === 'function' && !nav.canShare({ files: [file] })) {
-        toast(t('studio.cardShareFailed'));
-        return;
-      }
-      await nav.share({
-        files: [file],
-        title: t('studio.cardShareTitle'),
-        text: t('studio.cardShareText', { name: s.name }),
-      });
-    } catch (error) {
-      if ((error as { name?: string } | null)?.name === 'AbortError') return;
-      toast(t('studio.cardShareFailed'));
-    }
-  };
-
-  const openVideoDialog = (): void => {
-    if (store.state.recording) return;
-    if (!videoSupport().supported) return;
-    let format: VideoFormat = 'screen';
-    let quality: VideoQuality = 'standard';
-    const screenRow = radioRow(
-      'video-format',
-      'screen',
-      true,
-      t('video.formatScreen'),
-      t('video.formatScreenHint'),
-      'video-format-screen',
-    );
-    const portraitRow = radioRow(
-      'video-format',
-      'portrait',
-      false,
-      t('video.formatPortrait'),
-      t('video.formatPortraitHint'),
-      'video-format-portrait',
-    );
-    const standardRow = radioRow(
-      'video-quality',
-      'standard',
-      true,
-      t('video.qualityStandard'),
-      undefined,
-      'video-quality-standard',
-    );
-    const lightRow = radioRow(
-      'video-quality',
-      'light',
-      false,
-      t('video.qualityLight'),
-      undefined,
-      'video-quality-light',
-    );
-    screenRow.input.addEventListener('change', () => {
-      if (screenRow.input.checked) format = 'screen';
-    });
-    portraitRow.input.addEventListener('change', () => {
-      if (portraitRow.input.checked) format = 'portrait';
-    });
-    standardRow.input.addEventListener('change', () => {
-      if (standardRow.input.checked) quality = 'standard';
-    });
-    lightRow.input.addEventListener('change', () => {
-      if (lightRow.input.checked) quality = 'light';
-    });
-    let modal: ModalHandle | null = null;
-    const cancelBtn = el('button', {
-      class: 'btn btn-secondary',
-      attrs: { type: 'button' },
-      text: t('common.cancel'),
-    });
-    cancelBtn.addEventListener('click', () => modal?.close());
-    const startBtn = el(
-      'button',
-      { class: 'btn btn-primary btn-pulse', attrs: { type: 'button', id: 'video-start-btn' } },
-      iconSpan('video', 17),
-      el('span', { text: t('video.start') }),
-    );
-    startBtn.addEventListener('click', () => {
-      modal?.close();
-      startRecording(format, quality);
-    });
-    const body = el(
-      'div',
-      { class: 'video-options' },
-      el(
-        'div',
-        { class: 'setting' },
-        el('p', { class: 'setting-title', text: t('video.format') }),
-        el(
-          'div',
-          { class: 'radio-list', attrs: { role: 'radiogroup', 'aria-label': t('video.format') } },
-          screenRow.row,
-          portraitRow.row,
-        ),
-      ),
-      el(
-        'div',
-        { class: 'setting' },
-        el('p', { class: 'setting-title', text: t('video.quality') }),
-        el(
-          'div',
-          { class: 'radio-list', attrs: { role: 'radiogroup', 'aria-label': t('video.quality') } },
-          standardRow.row,
-          lightRow.row,
-        ),
-      ),
-      el('p', { class: 'field-hint', text: t('studio.recordHint') }),
-    );
-    modal = openModal({
-      title: t('video.optionsTitle'),
-      body,
-      actions: [cancelBtn, startBtn],
-      className: 'modal-video',
-      initialFocus: startBtn,
-    });
-  };
-
-  const handleWav = async (mode: WavModeChoice): Promise<void> => {
-    if (store.state.recording || wavBusy) return;
-    wavBusy = true;
-    syncLockState();
-    const label = wavBtn.querySelector('span:last-child');
-    const prevLabel = label?.textContent ?? t('studio.wav');
-    if (label) label.textContent = t('wav.busy');
-    try {
-      const s = store.state;
-      const blob = await renderOfflineWav(s.recipe, {
-        instrument: s.settings.instrument,
-        volume: s.settings.volume,
-        mode,
-        loopBars: 8,
-      });
-      downloadBlob(blob, wavFilename(new Date()));
-      toast(mode === 'loop' ? t('studio.wavSavedLoop') : t('studio.wavSaved'));
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t('studio.wavFailed'));
-    } finally {
-      wavBusy = false;
-      if (label) label.textContent = prevLabel;
-      syncLockState();
-    }
-  };
-
-  const openWavDialog = (): void => {
-    if (store.state.recording || wavBusy) return;
-    const s = store.state;
-    const loopSec = Math.round(loopSeconds(deriveAudioParams(s.recipe).bpm, 8) * 10) / 10;
-    let mode: WavModeChoice = 'fixed';
-    const fixedRow = radioRow(
-      'wav-mode',
-      'fixed',
-      true,
-      t('wav.fixed'),
-      t('wav.fixedHint'),
-      'wav-mode-fixed',
-    );
-    const loopRow = radioRow(
-      'wav-mode',
-      'loop',
-      false,
-      t('wav.loop', { seconds: loopSec }),
-      t('wav.loopHint'),
-      'wav-mode-loop',
-    );
-    fixedRow.input.addEventListener('change', () => {
-      if (fixedRow.input.checked) mode = 'fixed';
-    });
-    loopRow.input.addEventListener('change', () => {
-      if (loopRow.input.checked) mode = 'loop';
-    });
-    let modal: ModalHandle | null = null;
-    const cancelBtn = el('button', {
-      class: 'btn btn-secondary',
-      attrs: { type: 'button' },
-      text: t('common.cancel'),
-    });
-    cancelBtn.addEventListener('click', () => modal?.close());
-    const saveBtn = el(
-      'button',
-      { class: 'btn btn-primary btn-pulse', attrs: { type: 'button', id: 'wav-save-btn' } },
-      iconSpan('wave', 16),
-      el('span', { text: t('wav.save') }),
-    );
-    saveBtn.addEventListener('click', () => {
-      modal?.close();
-      void handleWav(mode);
-    });
-    const body = el(
-      'div',
-      { class: 'wav-dialog' },
-      el(
-        'div',
-        { class: 'radio-list', attrs: { role: 'radiogroup', 'aria-label': t('wav.dialogTitle') } },
-        fixedRow.row,
-        loopRow.row,
-      ),
-    );
-    modal = openModal({
-      title: t('wav.dialogTitle'),
-      body,
-      actions: [cancelBtn, saveBtn],
-      className: 'modal-wav',
-      initialFocus: saveBtn,
-    });
-  };
-
   const handleCopyShare = async (): Promise<void> => {
     if (store.state.recording) return;
     const url = buildShareUrl(location.href, store.state.recipe);
@@ -838,164 +832,56 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     void import('./mix').then((m) => m.openMixModal(ctx)).catch(() => toast(t('common.chunkError')));
   };
 
-  const startRecording = (format: VideoFormat, quality: VideoQuality): void => {
+  const openEmbed = (): void => {
     if (store.state.recording) return;
-    const support = videoSupport();
-    if (!support.supported) return;
-    cancelPreset();
-    const abort = new AbortController();
-    recordingAbort = abort;
-
-    // 형식: 화면 그대로(스튜디오 캔버스) 또는 세로형 전용 캔버스(1080×1350)
-    let portraitCanvas: HTMLCanvasElement | null = null;
-    let portraitCtx: CanvasRenderingContext2D | null = null;
-    let portraitRaf = 0;
-    let portraitLast = 0;
-    let portraitRecipe = { ...store.state.recipe };
-    let portraitStart = performance.now();
-    const stopPortrait = (): void => {
-      if (portraitRaf) cancelAnimationFrame(portraitRaf);
-      portraitRaf = 0;
-    };
-    if (format === 'portrait') {
-      portraitCanvas = document.createElement('canvas');
-      portraitCanvas.width = 1080;
-      portraitCanvas.height = 1350;
-      portraitCtx = portraitCanvas.getContext('2d');
-      portraitRecipe = { ...store.state.recipe };
-      portraitStart = performance.now();
-      const drawPortrait = (now: number): void => {
-        if (!portraitCtx) return;
-        if (now - portraitLast >= 1000 / 30 - 1) {
-          portraitLast = now;
-          const reduced = store.state.reducedMotion;
-          const sceneTime = reduced ? 8.4 : (now - portraitStart) / 1000 + 3;
-          renderScene(portraitCtx, portraitRecipe, sceneTime, 'high');
-        }
-        portraitRaf = requestAnimationFrame(drawPortrait);
-      };
-      if (portraitCtx) renderScene(portraitCtx, portraitRecipe, 3, 'high');
-      portraitRaf = requestAnimationFrame(drawPortrait);
-    }
-    const captureCanvas = portraitCanvas ?? canvas;
-    const bitrate = quality === 'light' ? 1_800_000 : 4_000_000;
-    const audioBitrate = quality === 'light' ? 96_000 : 128_000;
-
-    const numberEl = el('div', { class: 'record-number', attrs: { 'aria-hidden': 'true' }, text: '3' });
-    const labelEl = el('p', {
-      class: 'record-label',
-      attrs: { 'aria-live': 'polite' },
-      text: t('video.startingSoon'),
-    });
-    const fill = el('div', { class: 'record-fill' });
-    const bar = el(
-      'div',
-      {
-        class: 'record-bar',
-        attrs: {
-          role: 'progressbar',
-          'aria-label': t('studio.recordProgress'),
-          'aria-valuemin': 0,
-          'aria-valuemax': 15,
-          'aria-valuenow': 0,
-        },
-      },
-      fill,
-    );
-    const cancelBtn = el('button', {
-      class: 'btn btn-secondary',
-      attrs: { type: 'button', id: 'record-cancel-btn' },
-      text: t('common.cancel'),
-      on: { click: () => abort.abort() },
-    });
-    const body = el(
-      'div',
-      { class: 'record-body' },
-      numberEl,
-      labelEl,
-      bar,
-      el('p', { class: 'field-hint', text: t('studio.recordHint') }),
-    );
-    const modal = openModal({
-      title: t('video.optionsTitle'),
-      body,
-      actions: [cancelBtn],
-      dismissible: false,
-      className: 'modal-record',
-    });
-
-    store.setRecording(true);
-    if (!portraitCanvas) sceneView.setForceFrames(store.state.reducedMotion);
-
-    void (async () => {
-      try {
-        if (!store.state.playing && audioSupported) {
-          engine.setRecipe(store.state.recipe);
-          await engine.start();
-          if (engine.isPlaying) store.setPlaying(true);
-        }
-        const recorder = new MoodVideoRecorder();
-        const blob = await recorder.record({
-          canvas: captureCanvas,
-          audioStream: audioSupported ? engine.getMediaStream() : null,
-          fps: 30,
-          durationSec: 15,
-          countdownSec: 3,
-          signal: abort.signal,
-          videoBitsPerSecond: bitrate,
-          audioBitsPerSecond: audioBitrate,
-          onPhase: (phase, remaining) => {
-            if (phase === 'countdown') {
-              numberEl.textContent = String(remaining);
-              labelEl.textContent = t('video.startingSoon');
-              fill.style.setProperty('width', '0%');
-              bar.setAttribute('aria-valuenow', '0');
-            } else {
-              const total = 15;
-              const done = Math.min(total, Math.max(0, total - remaining));
-              numberEl.textContent = String(Math.max(0, remaining));
-              labelEl.textContent = t('video.recording', { seconds: Math.max(0, remaining) });
-              fill.style.setProperty('width', `${(done / total) * 100}%`);
-              bar.setAttribute('aria-valuenow', String(done));
-            }
-          },
-        });
-        if (blob) {
-          downloadBlob(blob, videoFilename(new Date()));
-          labelEl.textContent = t('studio.recordDone');
-          toast(t('video.saved'));
-        } else {
-          announce(t('video.cancelled'));
-        }
-      } catch (error) {
-        toast(error instanceof Error ? error.message : t('video.failed'));
-      } finally {
-        stopPortrait();
-        recordingAbort = null;
-        store.setRecording(false);
-        sceneView.setForceFrames(false);
-        modal.close();
-      }
-    })();
-  };
-
-  const handleAxisInput = (): void => {
-    cancelPreset();
+    openEmbedModal(buildShareUrl(location.href, store.state.recipe), store.state.name);
   };
 
   // ───────────── 이벤트 ─────────────
   listenBtn.addEventListener('click', () => void toggleListen(), { signal });
   saveBtn.addEventListener('click', () => void handleSave(), { signal });
   variationBtn.addEventListener('click', handleVariation, { signal });
-  cardBtn.addEventListener('click', () => void handleCard(), { signal });
-  cardShareBtn.addEventListener('click', () => void handleCardShare(), { signal });
-  videoBtn.addEventListener('click', openVideoDialog, { signal });
-  wavBtn.addEventListener('click', openWavDialog, { signal });
+  cardBtn.addEventListener('click', () => openExport('openCardDialog'), { signal });
+  videoBtn.addEventListener('click', () => openExport('openVideoDialog'), { signal });
+  wavBtn.addEventListener('click', () => openExport('openWavDialog'), { signal });
+  wallpaperBtn.addEventListener('click', () => openExport('openWallpaperDialog'), { signal });
   breathBtn.addEventListener('click', () => ctx.openBreathing(), { signal });
   shareCopyBtn.addEventListener('click', () => void handleCopyShare(), { signal });
   shareNativeBtn.addEventListener('click', () => void handleNativeShare(), { signal });
   qrBtn.addEventListener('click', openQr, { signal });
   mixBtn.addEventListener('click', openMix, { signal });
+  embedBtn.addEventListener('click', openEmbed, { signal });
+
+  dailyBtn.addEventListener(
+    'click',
+    () => {
+      if (store.state.recording) return;
+      openDailyModal(ctx, { applyRecipe: (recipe) => applyToRecipe(recipe, recipe.seed) });
+    },
+    { signal },
+  );
+  packBtn.addEventListener(
+    'click',
+    () => {
+      if (store.state.recording) return;
+      openPackModal(ctx, {
+        applyRecipe: (recipe) => applyToRecipe(recipe),
+        onChanged: () => undefined,
+      });
+    },
+    { signal },
+  );
+  managePresetBtn.addEventListener(
+    'click',
+    () => {
+      if (store.state.recording) return;
+      openPresetManagerModal(ctx, {
+        applyRecipe: (recipe, _name) => applyToRecipe(recipe, recipe.seed),
+        onChanged: () => renderUserPresetChips(),
+      });
+    },
+    { signal },
+  );
 
   nameEditBtn.addEventListener(
     'click',
@@ -1065,45 +951,19 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
       'click',
       () => {
         if (store.state.recording) return;
-        cancelPreset();
-        const s = store.state;
-        const from: AxisValues = {
-          energy: s.recipe.energy,
-          temperature: s.recipe.temperature,
-          brightness: s.recipe.brightness,
-          weight: s.recipe.weight,
-        };
-        const to: AxisValues = {
-          energy: preset.recipe.energy,
-          temperature: preset.recipe.temperature,
-          brightness: preset.recipe.brightness,
-          weight: preset.recipe.weight,
-        };
-        if (s.reducedMotion) {
-          store.applyPreset(preset.id);
-          announce(
-            t('studio.presetApplied', {
-              name: presetLabel(preset.id),
-              mood: moodName({ ...from, ...to }, locale),
-            }),
-          );
-          return;
-        }
-        cancelPresetAnim = animateAxisValues(from, to, 320, (values) => {
-          store.setAxes(values);
-        });
+        applyNamedPreset(preset.id);
       },
       { signal },
     );
   }
 
-  sliders.root.addEventListener('pointerdown', handleAxisInput, { signal });
-  sliders.root.addEventListener('keydown', handleAxisInput, { signal });
+  sliders.root.addEventListener('pointerdown', cancelPreset, { signal });
+  sliders.root.addEventListener('keydown', cancelPreset, { signal });
 
   noteInput.addEventListener(
     'input',
     () => {
-      noteCount.textContent = `${Array.from(noteInput.value).length} / 40`;
+      noteCount.textContent = `${Array.from(noteInput.value).length} / ${MAX_NOTE}`;
       store.setNote(noteInput.value);
     },
     { signal },
@@ -1112,10 +972,41 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     'blur',
     () => {
       noteInput.value = store.state.note;
-      noteCount.textContent = `${Array.from(noteInput.value).length} / 40`;
+      noteCount.textContent = `${Array.from(noteInput.value).length} / ${MAX_NOTE}`;
     },
     { signal },
   );
+
+  // ───────────── 키보드 단축키 ─────────────
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isModalOpen() || store.state.recording) return;
+      const target = event.target as HTMLElement | null;
+      if (target && target.closest('input, textarea, select, button, a, [contenteditable="true"]')) return;
+      if (event.key === ' ' || event.code === 'Space') {
+        event.preventDefault();
+        void toggleListen();
+      } else if (event.key >= '1' && event.key <= '4') {
+        event.preventDefault();
+        const preset = PRESETS[Number(event.key) - 1];
+        if (preset) applyNamedPreset(preset.id);
+      } else if (event.key === 's' || event.key === 'S') {
+        event.preventDefault();
+        void handleSave();
+      } else if (event.key === 'n' || event.key === 'N') {
+        event.preventDefault();
+        handleVariation();
+      }
+    },
+    { signal },
+  );
+
+  // 미디어 세션 재생 버튼(잠금화면·알림)
+  window.addEventListener('mood-synth:media-play', () => void toggleListen(), { signal });
+
+  renderUserPresetChips();
 
   const unsubscribe = store.subscribe((s, prev) => {
     if (s.recipe !== prev.recipe) {
@@ -1127,7 +1018,12 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
       }, 300);
     }
     if (s.settings.quality !== prev.settings.quality) sceneView.refreshResolution();
-    if (s.reducedMotion !== prev.reducedMotion) sceneView.refresh();
+    if (s.reducedMotion !== prev.reducedMotion) {
+      sceneView.refresh();
+      spectrumView.update();
+    }
+    if (s.settings.sceneTheme !== prev.settings.sceneTheme) sceneView.refresh();
+    if (s.playing !== prev.playing) spectrumView.update();
     syncVisuals();
   });
 
@@ -1138,7 +1034,9 @@ export function renderStudioView(root: HTMLElement, ctx: ViewContext, opts: Stud
     unsubscribe();
     if (nameDebounce !== null) clearTimeout(nameDebounce);
     cancelPreset();
-    if (recordingAbort) recordingAbort.abort();
+    exportApi?.cleanup();
+    spectrumView.destroy();
+    store.flushPersist();
     sceneView.destroy();
   };
 }

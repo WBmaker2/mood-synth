@@ -177,6 +177,11 @@ export function isClosingAllModals(): boolean {
   return closingAllModals;
 }
 
+/** 열려 있는 모달이 하나라도 있는지(전역 단축키가 입력/모달을 가로채지 않도록). */
+export function isModalOpen(): boolean {
+  return openModals.length > 0;
+}
+
 /** 라우트 전환 등에서 열린 모달을 모두 닫는다(확인 대화상자는 false로 마무리). */
 export function closeAllModals(): void {
   closingAllModals = true;

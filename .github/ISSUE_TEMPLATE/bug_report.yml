@@ -1,0 +1,49 @@
+name: 버그 신고
+description: 무드 신스가 예상과 다르게 동작할 때
+title: '[bug] '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        개인정보(이름·메모·저장 목록)가 담긴 화면이나 백업 파일은 올리지 마세요.
+        설정 → 도움말의 **진단 정보 복사** 내용을 함께 붙여 넣으면 큰 도움이 됩니다(어디에도 전송되지 않음).
+  - type: textarea
+    id: what
+    attributes:
+      label: 어떤 일이 일어났나요?
+      description: 기대한 동작과 실제 동작을 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 다시 해 보는 방법
+      placeholder: |
+        1. 스튜디오에서 ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 기기·브라우저
+      placeholder: iPhone 15 / Safari, Windows 11 / Chrome 130, ...
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 진단 정보(선택)
+      render: text
+  - type: dropdown
+    id: area
+    attributes:
+      label: 관련 영역
+      options:
+        - 스튜디오·슬라이더
+        - 소리·오디오
+        - 장면·카드·영상·WAV
+        - 공유·릴레이·지도·여정
+        - 교실 모드·교사 자료
+        - 호흡·달력·받은 기분
+        - 설정·백업·설치(PWA)
+        - 기타

@@ -1,6 +1,6 @@
 import { clampAxis, clampSeed } from '../domain/recipe';
 import { hashSeed, mulberry32 } from '../domain/rng';
-import type { MoodRecipe, Quality } from '../domain/types';
+import type { MoodRecipe, Quality, SceneTheme } from '../domain/types';
 import { mixRgb, rgba, sceneRgb, type Rgb } from './palette';
 
 const TAU = Math.PI * 2;
@@ -28,6 +28,7 @@ interface SceneContext {
   bottomRgb: Rgb;
   accentRgb: Rgb;
   fogAlpha: number;
+  theme: SceneTheme;
 }
 
 /**
@@ -40,6 +41,7 @@ export function renderScene(
   recipe: MoodRecipe,
   timeSec: number,
   quality: Quality,
+  theme: SceneTheme = 'hill',
 ): void {
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
@@ -60,11 +62,12 @@ export function renderScene(
     bright: clampAxis(recipe.brightness) / 100,
     weight: clampAxis(recipe.weight) / 100,
     low: quality === 'low',
-    horizonY: H * 0.64,
+    horizonY: H * (theme === 'sea' ? 0.54 : 0.64),
     topRgb: colors.topRgb,
     bottomRgb: colors.bottomRgb,
     accentRgb: colors.accentRgb,
     fogAlpha: colors.fogAlpha,
+    theme,
   };
 
   ctx.save();
@@ -75,13 +78,195 @@ export function renderScene(
   const orb = drawOrb(info);
   drawClouds(info);
   drawFog(info);
-  drawHills(info);
-  drawWater(info, orb);
-  drawGrass(info);
+  if (theme === 'sea') {
+    drawIslands(info);
+    drawWater(info, orb);
+    drawReeds(info);
+  } else if (theme === 'forest') {
+    drawHills(info);
+    drawForestBand(info);
+    drawWater(info, orb);
+    drawForestForeground(info);
+  } else if (theme === 'city') {
+    drawCity(info);
+    drawWater(info, orb);
+    drawCityReflections(info);
+  } else {
+    drawHills(info);
+    drawWater(info, orb);
+    drawGrass(info);
+  }
   drawPrecipitation(info);
   drawVignette(info);
 
   ctx.restore();
+}
+
+/** 바다 테마: 지평선 위 낮은 섬 실루엣 2~3개. */
+function drawIslands(s: SceneContext): void {
+  const { ctx, W, horizonY, scale, seed, bottomRgb, topRgb } = s;
+  const rng = mulberry32(hashSeed(seed, 'island'));
+  const color = mixRgb(mixRgb(bottomRgb, topRgb, 0.3), [8, 10, 24], 0.42);
+  for (let i = 0; i < 3; i += 1) {
+    const cx = W * (0.16 + rng() * 0.68);
+    const rx = W * (0.07 + rng() * 0.1);
+    const ry = rx * (0.12 + rng() * 0.12);
+    ctx.fillStyle = rgba(color, 0.82);
+    ctx.beginPath();
+    ctx.moveTo(cx - rx, horizonY);
+    ctx.quadraticCurveTo(cx, horizonY - Math.max(3 * scale, ry) * 2.1, cx + rx, horizonY);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = rgba(mixRgb(bottomRgb, [255, 255, 255], 0.45), 0.24);
+  ctx.fillRect(0, horizonY - 0.5 * scale, W, Math.max(1, 1.4 * scale));
+}
+
+/** 바다 테마: 화면 아래 양끝의 갈대 실루엣. */
+function drawReeds(s: SceneContext): void {
+  const { ctx, W, H, scale, seed, energy, bottomRgb, t } = s;
+  const rng = mulberry32(hashSeed(seed, 'reeds'));
+  ctx.lineCap = 'round';
+  for (const side of [0, 1]) {
+    for (let i = 0; i < 9; i += 1) {
+      const baseX = side === 0 ? -W * 0.02 + rng() * W * 0.22 : W * 1.02 - rng() * W * 0.22;
+      const h = H * (0.12 + rng() * 0.15);
+      const lean = (side === 0 ? 1 : -1) * W * (0.01 + rng() * 0.02);
+      const sway = Math.sin(t * (0.6 + energy * 1.2) + rng() * 6) * W * 0.006;
+      ctx.strokeStyle = rgba(mixRgb(bottomRgb, [6, 8, 20], 0.62), 0.86);
+      ctx.lineWidth = Math.max(1, (1.2 + rng() * 1.4) * scale);
+      ctx.beginPath();
+      ctx.moveTo(baseX, H + 4);
+      ctx.quadraticCurveTo(baseX + lean * 0.4, H - h * 0.6, baseX + lean + sway, H - h);
+      ctx.stroke();
+      // 갈대 이삭
+      ctx.fillStyle = rgba(mixRgb(bottomRgb, [8, 10, 24], 0.5), 0.9);
+      ctx.beginPath();
+      ctx.ellipse(baseX + lean + sway, H - h, 2.2 * scale, h * 0.07, lean * 0.002, 0, TAU);
+      ctx.fill();
+    }
+  }
+}
+
+/** 숲 테마: 지평선을 따라 겹겹의 침엽수 띠. */
+function drawForestBand(s: SceneContext): void {
+  const { ctx, W, horizonY, scale, seed, weight, bottomRgb, topRgb } = s;
+  for (let layer = 0; layer < 3; layer += 1) {
+    const rng = mulberry32(hashSeed(seed, 'forest-band', layer));
+    const color = mixRgb(mixRgb(bottomRgb, topRgb, 0.25), [6, 12, 16], 0.42 + layer * 0.14);
+    const treeCount = 14 + layer * 5;
+    const baseY = horizonY - layer * 3 * scale;
+    const heightBase = s.H * (0.05 + layer * 0.022) * (0.8 + weight * 0.45);
+    ctx.fillStyle = rgba(color, 0.9);
+    for (let i = 0; i < treeCount; i += 1) {
+      const x = (i / (treeCount - 1)) * W + (rng() - 0.5) * W * 0.04;
+      const h = heightBase * (0.72 + rng() * 0.6);
+      const halfW = h * (0.24 + rng() * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(x, baseY - h);
+      ctx.lineTo(x + halfW, baseY + 2);
+      ctx.lineTo(x - halfW, baseY + 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+/** 숲 테마: 화면 앞쪽 가장자리의 큰 나무 실루엣. */
+function drawForestForeground(s: SceneContext): void {
+  const { ctx, W, H, scale, seed, energy, bottomRgb, t } = s;
+  const rng = mulberry32(hashSeed(seed, 'forest-fg'));
+  const dark = mixRgb(bottomRgb, [4, 8, 12], 0.72);
+  for (const side of [0, 1]) {
+    const count = 3;
+    for (let i = 0; i < count; i += 1) {
+      const x = side === 0 ? W * (0.03 + i * 0.075 + rng() * 0.03) : W * (0.97 - i * 0.075 - rng() * 0.03);
+      const topY = H * (0.12 + rng() * 0.2);
+      const trunkW = W * (0.014 + rng() * 0.008);
+      const sway = Math.sin(t * (0.3 + energy * 0.6) + rng() * 5) * W * 0.002;
+      ctx.fillStyle = rgba(dark, 0.94);
+      ctx.beginPath();
+      ctx.moveTo(x - trunkW / 2, H + 4);
+      ctx.lineTo(x - trunkW * 0.32 + sway, topY);
+      ctx.lineTo(x + trunkW * 0.32 + sway, topY);
+      ctx.lineTo(x + trunkW / 2, H + 4);
+      ctx.closePath();
+      ctx.fill();
+      // 가지 층
+      const tiers = 5;
+      for (let k = 0; k < tiers; k += 1) {
+        const ty = topY + (H - topY) * (0.06 + k * 0.14);
+        const half = W * (0.035 + k * 0.014) * (0.8 + rng() * 0.3);
+        ctx.beginPath();
+        ctx.moveTo(x + sway, ty - H * 0.06);
+        ctx.lineTo(x + half + sway, ty + H * 0.035);
+        ctx.lineTo(x - half + sway, ty + H * 0.035);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = rgba(mixRgb(bottomRgb, [8, 10, 24], 0.5), 0.5);
+      ctx.fillRect(x - 2 * scale, H - H * 0.03, 4 * scale, H * 0.03);
+    }
+  }
+}
+
+/** 도시 밤 테마: 지평선 위 건물 스카이라인과 불 켜진 창. */
+function drawCity(s: SceneContext): void {
+  const { ctx, W, H, horizonY, scale, seed, bright, energy, low, topRgb, bottomRgb, accentRgb, t } = s;
+  const rng = mulberry32(hashSeed(seed, 'city'));
+  const baseColor = mixRgb(mixRgb(bottomRgb, topRgb, 0.2), [6, 8, 20], 0.62);
+  const buildings = low ? 14 : 22;
+  let x = -W * 0.02;
+  const warmRgb: Rgb = [255, 216, 140];
+  for (let i = 0; i < buildings; i += 1) {
+    const w = W * (0.03 + rng() * 0.048);
+    const h = H * (0.07 + rng() * 0.19) * (0.7 + (1 - bright) * 0.3);
+    const topY = horizonY - h;
+    ctx.fillStyle = rgba(baseColor, 0.95);
+    ctx.fillRect(x, topY, w + 0.5, h + 1);
+    // 옥상 안테나·물탱크
+    if (rng() < 0.45) {
+      const ax = x + w * (0.25 + rng() * 0.5);
+      ctx.fillRect(ax, topY - h * 0.14, Math.max(1, 1.4 * scale), h * 0.14);
+    }
+    // 창문: 밝기·에너지에 따라 켜진 비율이 달라지고 아주 천천히 깜빡인다.
+    const cols = Math.max(2, Math.floor(w / (7 * scale)));
+    const rows = Math.max(2, Math.floor(h / (10 * scale)));
+    const litBase = 0.18 + bright * 0.32 + energy * 0.1;
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const wr = mulberry32(hashSeed(seed, 'win', i, r, c));
+        const lit = wr() < litBase;
+        const flicker = 0.78 + 0.22 * Math.sin(t * (0.4 + (i % 5) * 0.17) + wr() * 9);
+        const wx = x + (c + 0.28) * (w / cols);
+        const wy = topY + (r + 0.28) * (h / rows);
+        ctx.fillStyle = lit
+          ? rgba(mixRgb(warmRgb, accentRgb, 0.15), 0.72 * flicker)
+          : rgba(mixRgb(baseColor, [40, 54, 86], 0.45), 0.55);
+        ctx.fillRect(wx, wy, Math.max(1, (w / cols) * 0.42), Math.max(1, (h / rows) * 0.42));
+      }
+    }
+    x += w + W * 0.002;
+    if (x > W) break;
+  }
+  // 수평선 도로 불빛
+  ctx.fillStyle = rgba(mixRgb(warmRgb, accentRgb, 0.3), 0.18);
+  ctx.fillRect(0, horizonY - 2 * scale, W, 2.4 * scale);
+}
+
+/** 도시 테마: 수면에 비치는 창 불빛 반사. */
+function drawCityReflections(s: SceneContext): void {
+  const { ctx, W, H, horizonY, seed, energy, t, accentRgb } = s;
+  const rng = mulberry32(hashSeed(seed, 'city-reflect'));
+  const count = s.low ? 12 : 24;
+  for (let i = 0; i < count; i += 1) {
+    const x = rng() * W;
+    const y = horizonY + H * (0.02 + rng() * 0.25);
+    const len = W * (0.012 + rng() * 0.03);
+    const alpha = (0.08 + rng() * 0.14) * (0.65 + 0.35 * Math.sin(t * (0.8 + energy) + i));
+    ctx.fillStyle = rgba(mixRgb([255, 214, 140], accentRgb, 0.25), Math.max(0, alpha));
+    ctx.fillRect(x, y, len, Math.max(1, 1.5 * s.scale));
+  }
 }
 
 function drawSky(s: SceneContext): void {

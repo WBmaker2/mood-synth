@@ -49,6 +49,38 @@ export function generateBar(seed: number, key: KeyId, bar: number, noteCount: nu
   const chord = chordAt(key, bar, seed);
   const rng = mulberry32(hashSeed(seed, key, bar, 'melody'));
 
+  // 음정 후보: 코드 톤 + 펜타토닉 음계 도
+  const pitchClasses = Array.from(new Set<number>([...chord.degrees, ...def.pentatonic]));
+
+  // 모티프 변주: 8마디 프레이즈의 뒤 4마디 중 약 2/3는 앞 4마디의 리듬·윤곽을 재사용하고
+  // 현재 코드의 음에 맞게 살짝 변형한다(같은 시드·마디면 항상 같다).
+  const phrasePos = ((Math.floor(bar) % 8) + 8) % 8;
+  if (bar >= 4 && phrasePos >= 4 && hashSeed(seed, 'motif', Math.floor(bar / 8)) % 3 !== 0) {
+    const motif = generateBar(seed, key, bar - 4, count);
+    const variantRng = mulberry32(hashSeed(seed, key, bar, 'motif-vary'));
+    return motif.map((note, index) => {
+      const baseDegree = note.degree % 7;
+      let best = pitchClasses[0]!;
+      let bestDist = 99;
+      for (const pc of pitchClasses) {
+        const dist = Math.abs(pc - baseDegree);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = pc;
+        }
+      }
+      // 가끔 이웃한 후보음으로 살짝 바꿔 반복을 깬다.
+      let pc = best;
+      if (variantRng() < 0.3) {
+        const alt = pitchClasses[Math.floor(variantRng() * pitchClasses.length)]!;
+        pc = alt;
+      }
+      const octave = note.degree >= 7 ? 1 : 0;
+      const velocity = index === 0 ? 1 : Math.round((0.74 + variantRng() * 0.24) * 100) / 100;
+      return { step: note.step, degree: pc + octave * 7, velocity };
+    });
+  }
+
   // 박자 위치: 강박 → 약박 → 엇박 순서로 뽑아 자연스러운 리듬을 만든다.
   // 첫 박(step 0)은 항상 포함해 소리를 켠 직후 첫 마디부터 멜로디가 또렷하게 들리게 한다.
   const orderedSteps = [
@@ -62,8 +94,6 @@ export function generateBar(seed: number, key: KeyId, bar: number, noteCount: nu
   ];
   const steps = orderedSteps.slice(0, count).sort((a, b) => a - b);
 
-  // 음정 후보: 코드 톤 + 펜타토닉 음계 도
-  const pitchClasses = Array.from(new Set<number>([...chord.degrees, ...def.pentatonic]));
   const notes: BarNote[] = steps.map((step, index) => {
     const pc = pitchClasses[Math.floor(rng() * pitchClasses.length)]!;
     const octave = rng() < 0.3 ? 1 : 0;
@@ -73,6 +103,22 @@ export function generateBar(seed: number, key: KeyId, bar: number, noteCount: nu
   });
 
   return notes;
+}
+
+/**
+ * 카운터 멜로디: 마디마다 0~2개의 긴 음을 코드 톤에서 고른다(낮은 음역·낮은 벨로시티).
+ * 멜로디를 받쳐 주는 조용한 2성부이며 시드·조성·마디로 결정된다.
+ */
+export function generateCounterLine(seed: number, key: KeyId, bar: number): BarNote[] {
+  const chord = chordAt(key, bar, seed);
+  const rng = mulberry32(hashSeed(seed, key, bar, 'counter'));
+  const density = rng();
+  if (density < 0.22) return [];
+  const steps = density < 0.68 ? [0] : [0, 8];
+  return steps.map((step, index) => {
+    const degree = chord.degrees[(index + Math.floor(rng() * chord.degrees.length)) % chord.degrees.length]!;
+    return { step, degree, velocity: Math.round((0.48 + rng() * 0.16) * 100) / 100 };
+  });
 }
 
 /** 마디별 노이즈 게인 배율(0.8~1.2). 시드·마디로 결정된다. */

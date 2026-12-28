@@ -41,6 +41,19 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
   let timerId: number | null = null;
   let wakeLock: WakeLockSentinelLike | null = null;
   let current: MoodRecipe = radioRecipeAt(base, 0, base.seed);
+  let sleepSec = 0;
+  let sleepBaseline = 0;
+  let fadeStarted = false;
+  const sleepOptions: Array<{
+    value: number;
+    key: 'radio.sleepOff' | 'radio.sleep5' | 'radio.sleep10' | 'radio.sleep15' | 'radio.sleep30';
+  }> = [
+    { value: 0, key: 'radio.sleepOff' },
+    { value: 300, key: 'radio.sleep5' },
+    { value: 600, key: 'radio.sleep10' },
+    { value: 900, key: 'radio.sleep15' },
+    { value: 1800, key: 'radio.sleep30' },
+  ];
 
   // ── DOM ──
   const canvas = el('canvas', {
@@ -140,6 +153,21 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
     el('span', { text: t('radio.adopt') }),
   );
 
+  const sleepSelect = el(
+    'select',
+    { class: 'text-input radio-sleep-select', attrs: { id: 'radio-sleep', 'aria-label': t('radio.sleep') } },
+    sleepOptions.map((opt) => el('option', { attrs: { value: String(opt.value) }, text: t(opt.key) })),
+  );
+  sleepSelect.addEventListener('change', () => {
+    sleepSec = Number(sleepSelect.value) || 0;
+  });
+  const keepInput = el('input', { attrs: { type: 'checkbox', id: 'radio-keep-playing' } });
+  keepInput.checked = !ctx.store.state.settings.pauseWhenHidden;
+  keepInput.addEventListener('change', () => {
+    ctx.store.updateSettings({ pauseWhenHidden: !keepInput.checked });
+  });
+  const sleepInfoEl = el('span', { class: 'field-hint radio-sleep-info', attrs: { 'aria-live': 'off' } });
+
   const controls = el(
     'section',
     { class: 'panel radio-controls', attrs: { 'aria-label': t('radio.title') } },
@@ -149,6 +177,24 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
       { class: 'radio-duration-row' },
       el('span', { class: 'setting-title', text: t('radio.duration') }),
       durationRow,
+    ),
+    el(
+      'div',
+      { class: 'radio-duration-row radio-sleep-row' },
+      el('label', { class: 'setting-title', attrs: { for: 'radio-sleep' }, text: t('radio.sleep') }),
+      sleepSelect,
+      sleepInfoEl,
+    ),
+    el(
+      'label',
+      { class: 'switch-row radio-keep-row', attrs: { for: 'radio-keep-playing' } },
+      keepInput,
+      el(
+        'span',
+        { class: 'switch-text' },
+        el('span', { class: 'switch-title', text: t('radio.keepPlaying') }),
+        el('span', { class: 'switch-hint', text: t('radio.keepPlayingHint') }),
+      ),
     ),
     el('div', { class: 'radio-action-row' }, toggleBtn, pauseBtn, adoptBtn),
     el('div', { class: 'radio-clock-row' }, clockEl, stateEl),
@@ -189,6 +235,12 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
           iconSpan('grid', 16),
           el('span', { text: t('classroom.title') }),
         ),
+        el(
+          'a',
+          { class: 'subnav-link', attrs: { href: '#journey' } },
+          iconSpan('sparkle', 16),
+          el('span', { text: t('journey.title') }),
+        ),
       ),
     ),
     grid,
@@ -198,6 +250,7 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
   const sceneView = new SceneView(canvas, current, {
     getReducedMotion: () => ctx.store.state.reducedMotion,
     getQuality: () => ctx.store.state.settings.quality,
+    getTheme: () => ctx.store.state.settings.sceneTheme,
   });
 
   // ── 동작 ──
@@ -205,7 +258,7 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
     current = recipe;
     nameEl.textContent = moodName(recipe, locale);
     lineEl.textContent = moodLine(recipe, locale);
-    canvas.setAttribute('aria-label', sceneDescription(recipe, locale));
+    canvas.setAttribute('aria-label', sceneDescription(recipe, locale, ctx.store.state.settings.sceneTheme));
     const info = sceneRgb(recipe, locale);
     badge.textContent = `${info.skyName} · ${weatherLabel(info.weather, locale)}`;
     for (const axis of AXES) chipValues.get(axis.key)!.textContent = String(recipe[axis.key]);
@@ -272,11 +325,32 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
       applyCurrent(radioRecipeAt(base, elapsed, base.seed));
     }
     updateClock();
+    if (sleepSec > 0) {
+      const sleepRemaining = sleepSec - (elapsed - sleepBaseline);
+      if (sleepRemaining <= 20 && sleepRemaining > 0 && !fadeStarted && audioSupported) {
+        fadeStarted = true;
+        ctx.engine.fadeOut(Math.max(1, sleepRemaining));
+      }
+      if (sleepRemaining <= 0) {
+        sleepConsumed = true;
+        stopRadio(false);
+        elapsed = 0;
+        sleepBaseline = 0;
+        sleepConsumed = false;
+        fadeStarted = false;
+        updateClock();
+        toast(t('radio.sleepDone'));
+        announce(t('radio.sleepDone'));
+        return;
+      }
+    }
     if (durationSec > 0 && elapsed >= durationSec) {
       elapsed = durationSec;
       finishRadio();
     }
   };
+
+  let sleepConsumed = false;
 
   const stopRadio = (finished: boolean): void => {
     running = false;
@@ -287,6 +361,7 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
       ctx.engine.stop();
       ctx.store.setPlaying(false);
     }
+    if (!sleepConsumed) fadeStarted = false;
     updateClock();
     updateButtons();
     if (finished) {
@@ -313,6 +388,8 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
     }
     running = true;
     paused = false;
+    sleepBaseline = elapsed;
+    fadeStarted = false;
     lastTick = performance.now();
     lastAppliedSec = Math.floor(elapsed);
     stateEl.textContent = t('radio.statePlaying');
@@ -370,13 +447,39 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
     { signal },
   );
 
+  window.addEventListener(
+    'mood-synth:media-play',
+    () => {
+      if (!running) void startRadio();
+      else if (paused) void togglePause();
+    },
+    { signal },
+  );
+
+  const updateSleepInfo = (): void => {
+    if (!running || sleepSec <= 0) {
+      sleepInfoEl.textContent = '';
+      return;
+    }
+    const remaining = Math.max(0, sleepSec - (elapsed - sleepBaseline));
+    sleepInfoEl.textContent = t('radio.sleepRemaining', { time: formatClock(remaining) });
+  };
+  const sleepInfoTimer = window.setInterval(updateSleepInfo, 500);
+
   const unsubscribe = ctx.store.subscribe((s, prev) => {
     if (running && prev.playing && !s.playing) {
       // 다른 탭 재생·인터럽션 등으로 소리가 멈추면 라디오도 멈춘다.
       stopRadio(false);
     }
+    if (s.settings.pauseWhenHidden !== prev.settings.pauseWhenHidden) {
+      keepInput.checked = !s.settings.pauseWhenHidden;
+    }
     if (s.reducedMotion !== prev.reducedMotion) sceneView.refresh();
     if (s.settings.quality !== prev.settings.quality) sceneView.refreshResolution();
+    if (s.settings.sceneTheme !== prev.settings.sceneTheme) {
+      sceneView.refresh();
+      canvas.setAttribute('aria-label', sceneDescription(current, locale, s.settings.sceneTheme));
+    }
   });
 
   applyCurrent(current);
@@ -387,6 +490,7 @@ export function renderRadioView(root: HTMLElement, ctx: ViewContext): () => void
     ac.abort();
     unsubscribe();
     stopTick();
+    window.clearInterval(sleepInfoTimer);
     releaseWake();
     sceneView.destroy();
   };

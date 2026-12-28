@@ -7,6 +7,7 @@ import { axisLabel } from '../i18n/labels';
 import { appendReceived, readReceived, writeReceived } from '../storage/local';
 import { sceneDescription, sceneRgb, weatherLabel } from '../visual/palette';
 import { announce, el, iconSpan, toast } from './dom';
+import { openReplyComposer } from './relay-compose';
 import { saveMoodWithLimit } from './save-flow';
 import { SceneView } from './scene-controller';
 
@@ -43,9 +44,10 @@ export function renderShareView(root: HTMLElement, ctx: ViewContext, share: Shar
   }
 
   const info = sceneRgb(recipe, locale);
+  const theme = store.state.settings.sceneTheme;
   const canvas = el('canvas', {
     class: 'scene-canvas',
-    attrs: { role: 'img', 'aria-label': sceneDescription(recipe, locale) },
+    attrs: { role: 'img', 'aria-label': sceneDescription(recipe, locale, theme) },
   });
   const sceneBadge = el('div', {
     class: 'scene-badge',
@@ -89,6 +91,12 @@ export function renderShareView(root: HTMLElement, ctx: ViewContext, share: Shar
     iconSpan('refresh', 17),
     el('span', { text: t('share.adopt') }),
   );
+  const replyBtn = el(
+    'button',
+    { class: 'btn btn-soft', attrs: { type: 'button', id: 'share-reply-btn' } },
+    iconSpan('heart', 17),
+    el('span', { text: t('relay.replyButton') }),
+  );
 
   const section = el(
     'section',
@@ -120,7 +128,7 @@ export function renderShareView(root: HTMLElement, ctx: ViewContext, share: Shar
           el('h2', { class: 'mood-name share-mood-name', text: autoName }),
           el('p', { class: 'mood-line share-mood-line', text: moodLine(recipe, locale) }),
           axisChips,
-          el('div', { class: 'share-actions' }, listenBtn, saveBtn, adoptBtn),
+          el('div', { class: 'share-actions' }, listenBtn, saveBtn, adoptBtn, replyBtn),
           el('p', { class: 'field-hint', text: t('share.hint') }),
         ),
       ),
@@ -131,6 +139,7 @@ export function renderShareView(root: HTMLElement, ctx: ViewContext, share: Shar
   const sceneView = new SceneView(canvas, recipe, {
     getReducedMotion: () => store.state.reducedMotion,
     getQuality: () => store.state.settings.quality,
+    getTheme: () => store.state.settings.sceneTheme,
   });
 
   let starting = false;
@@ -194,11 +203,18 @@ export function renderShareView(root: HTMLElement, ctx: ViewContext, share: Shar
   listenBtn.addEventListener('click', () => void toggleListen(), { signal });
   saveBtn.addEventListener('click', () => void handleSave(), { signal });
   adoptBtn.addEventListener('click', handleAdopt, { signal });
+  replyBtn.addEventListener('click', () => openReplyComposer(ctx, { recipe, name: autoName }), { signal });
+  window.addEventListener('mood-synth:media-play', () => void toggleListen(), { signal });
 
   const unsubscribe = store.subscribe((s, prev) => {
     if (s.playing !== prev.playing) syncPlay();
     if (s.settings.quality !== prev.settings.quality) sceneView.refreshResolution();
     if (s.reducedMotion !== prev.reducedMotion) sceneView.refresh();
+    if (s.settings.sceneTheme !== prev.settings.sceneTheme) {
+      sceneView.refresh();
+      const nextTheme = s.settings.sceneTheme;
+      canvas.setAttribute('aria-label', sceneDescription(recipe, locale, nextTheme));
+    }
   });
 
   syncPlay();

@@ -83,9 +83,9 @@ describe('입력 정리', () => {
     expect(sanitizeMoodName('이름\n바꿈')).toBe('이름 바꿈');
   });
 
-  it('sanitizeNote는 한 줄로 합치고 40자로 자른다', () => {
+  it('sanitizeNote는 한 줄로 합치고 200자로 자른다', () => {
     expect(sanitizeNote('  오늘은   조금 지쳤어요 \n ')).toBe('오늘은 조금 지쳤어요');
-    expect(Array.from(sanitizeNote('나'.repeat(60)))).toHaveLength(40);
+    expect(Array.from(sanitizeNote('나'.repeat(250)))).toHaveLength(200);
     expect(sanitizeNote(123)).toBe('');
   });
 });

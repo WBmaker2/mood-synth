@@ -1,0 +1,22 @@
+{
+  "quiet-dawn": {
+    "rms": 0.0374,
+    "zcr": 0.0161,
+    "seconds": 30
+  },
+  "sunny-afternoon": {
+    "rms": 0.0388,
+    "zcr": 0.0191,
+    "seconds": 30
+  },
+  "rainy-alley": {
+    "rms": 0.0568,
+    "zcr": 0.0155,
+    "seconds": 30
+  },
+  "starry-night": {
+    "rms": 0.04,
+    "zcr": 0.0155,
+    "seconds": 30
+  }
+}

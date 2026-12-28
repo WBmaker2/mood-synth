@@ -1,9 +1,19 @@
 import { moodName } from '../domain/name';
 import { clampAxis } from '../domain/recipe';
-import type { Locale, MoodRecipe, WeatherKind } from '../domain/types';
+import type { Locale, MoodRecipe, SceneTheme, WeatherKind } from '../domain/types';
 import { weatherOf } from '../domain/weather';
 
 export { weatherOf };
+
+const THEME_LABELS: Record<Locale, Record<SceneTheme, string>> = {
+  ko: { hill: '언덕', sea: '바다', forest: '숲', city: '도시 밤' },
+  en: { hill: 'Hill', sea: 'Sea', forest: 'Forest', city: 'City night' },
+  ja: { hill: '丘', sea: '海', forest: '森', city: '街の夜' },
+};
+
+export function themeLabel(theme: SceneTheme, locale: Locale = 'ko'): string {
+  return (THEME_LABELS[locale] ?? THEME_LABELS.ko)[theme] ?? theme;
+}
 
 export type Rgb = [number, number, number];
 
@@ -129,14 +139,29 @@ export function weatherLabel(weather: WeatherKind, locale: Locale = 'ko'): strin
   return (WEATHER_LABELS[locale] ?? WEATHER_LABELS.ko)[weather];
 }
 
-/** 스크린리더·카드용 장면 설명: "남색 하늘, 비, 축축한 새벽" (로케일별 문형) */
-export function sceneDescription(recipe: MoodRecipe, locale: Locale = 'ko'): string {
+/**
+ * 스크린리더·카드용 장면 설명: "남색 하늘, 비, 축축한 새벽" (로케일별 문형).
+ * 기본 언덕 테마는 기존 문형을 유지하고, 다른 장소 테마는 장소 이름을 앞에 붙인다.
+ */
+export function sceneDescription(
+  recipe: MoodRecipe,
+  locale: Locale = 'ko',
+  theme: SceneTheme = 'hill',
+): string {
   const info = sceneRgb(recipe, locale);
   const weather = weatherLabel(info.weather, locale);
   const name = moodName(recipe, locale);
-  if (locale === 'en') return `${info.skyName} sky, ${weather.toLowerCase()}, ${name}`;
-  if (locale === 'ja') return `${info.skyName}の空、${weather}、${name}`;
-  return `${info.skyName} 하늘, ${weather}, ${name}`;
+  const base =
+    locale === 'en'
+      ? `${info.skyName} sky, ${weather.toLowerCase()}, ${name}`
+      : locale === 'ja'
+        ? `${info.skyName}の空、${weather}、${name}`
+        : `${info.skyName} 하늘, ${weather}, ${name}`;
+  if (theme === 'hill') return base;
+  const place = themeLabel(theme, locale);
+  if (locale === 'en') return `${place} · ${base}`;
+  if (locale === 'ja') return `${place}の${base}`;
+  return `${place} · ${base}`;
 }
 
 /** CSS 그라데이션 문자열(썸네일 공용). */

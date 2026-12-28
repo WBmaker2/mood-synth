@@ -1,6 +1,12 @@
-import { MAX_SAVED } from '../domain/recipe';
-import type { ReceivedMood, SavedMood, Settings } from '../domain/types';
-import { normalizeReceived, normalizeSavedMood, normalizeSettings, DEFAULT_SETTINGS } from './local';
+import { MAX_SAVED, MAX_USER_PRESETS } from '../domain/recipe';
+import type { ReceivedMood, SavedMood, Settings, UserPreset } from '../domain/types';
+import {
+  DEFAULT_SETTINGS,
+  normalizeReceived,
+  normalizeSavedMood,
+  normalizeSettings,
+  normalizeUserPreset,
+} from './local';
 
 export const BACKUP_FORMAT = 'mood-synth-backup';
 export const BACKUP_VERSION = 1;
@@ -9,15 +15,18 @@ export interface BackupData {
   saved: SavedMood[];
   received: ReceivedMood[];
   settings: Settings;
+  presets?: UserPreset[];
 }
 
 export interface BackupFile extends BackupData {
   format: typeof BACKUP_FORMAT;
   version: number;
   exportedAt: number;
+  presets: UserPreset[];
 }
 
 export interface ParsedBackup extends BackupData {
+  presets: UserPreset[];
   skipped: number;
 }
 
@@ -39,6 +48,10 @@ export function createBackup(data: BackupData, now = Date.now()): BackupFile {
       .map((m) => normalizeReceived(m))
       .filter((m): m is ReceivedMood => m !== null)
       .slice(0, MAX_SAVED),
+    presets: (data.presets ?? [])
+      .map((p, i) => normalizeUserPreset(p, i))
+      .filter((p): p is UserPreset => p !== null)
+      .slice(0, MAX_USER_PRESETS),
     settings: normalizeSettings(data.settings),
   };
 }
@@ -74,12 +87,42 @@ export function parseBackup(raw: unknown): ParsedBackup | null {
     if (received.length < MAX_SAVED) received.push(mood);
     else skipped += 1;
   }
+  const presets: UserPreset[] = [];
+  if (Array.isArray(raw.presets)) {
+    for (const item of raw.presets) {
+      const preset = normalizeUserPreset(item, presets.length);
+      if (!preset) {
+        skipped += 1;
+        continue;
+      }
+      if (presets.length < MAX_USER_PRESETS) presets.push(preset);
+      else skipped += 1;
+    }
+  }
   return {
     saved,
     received,
+    presets,
     settings: raw.settings === undefined ? { ...DEFAULT_SETTINGS } : normalizeSettings(raw.settings),
     skipped,
   };
+}
+
+/** 사용자 프리셋 병합: 같은 id는 기존 유지, 최대 8개. */
+export function mergePresets(
+  existing: readonly UserPreset[],
+  incoming: readonly UserPreset[],
+): { list: UserPreset[]; added: number } {
+  const byId = new Map<string, UserPreset>();
+  for (const preset of existing) byId.set(preset.id, preset);
+  const existingIds = new Set(byId.keys());
+  for (const preset of incoming) {
+    if (!byId.has(preset.id)) byId.set(preset.id, preset);
+  }
+  const list = [...byId.values()].slice(0, MAX_USER_PRESETS);
+  let added = 0;
+  for (const preset of list) if (!existingIds.has(preset.id)) added += 1;
+  return { list, added };
 }
 
 /** 저장 목록 병합: 같은 id는 기존 유지, 최신순, 최대 30개. */

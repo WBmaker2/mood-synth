@@ -1,6 +1,9 @@
 import { dateStamp } from './download';
 
 const MIME_CANDIDATES = [
+  'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+  'video/mp4;codecs=avc1,mp4a.40.2',
+  'video/mp4',
   'video/webm;codecs=vp9,opus',
   'video/webm;codecs=vp8,opus',
   'video/webm;codecs=vp9',
@@ -34,8 +37,9 @@ export function videoSupport(): VideoSupport {
   return { supported: false, mimeType: null };
 }
 
-export function videoFilename(date: Date = new Date()): string {
-  return `mood-synth_${dateStamp(date)}.webm`;
+export function videoFilename(date: Date = new Date(), mimeType = 'video/webm'): string {
+  const ext = mimeType.toLowerCase().startsWith('video/mp4') ? 'mp4' : 'webm';
+  return `mood-synth_${dateStamp(date)}.${ext}`;
 }
 
 export type RecordPhase = 'countdown' | 'recording';
@@ -131,6 +135,7 @@ export class MoodVideoRecorder {
 
     const chunks: Blob[] = [];
     const containerType = mimeType.split(';')[0] ?? 'video/webm';
+    void containerType;
 
     const blob = await new Promise<Blob | null>((resolve) => {
       let tick: ReturnType<typeof setInterval> | null = null;

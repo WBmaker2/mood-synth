@@ -1,16 +1,26 @@
-import { getBreathPattern, isBreathPatternId, type BreathPatternId } from '../domain/breathing';
+import {
+  getBreathPattern,
+  isBreathPatternId,
+  normalizeBreathCustom,
+  type BreathCustom,
+  type BreathPatternId,
+} from '../domain/breathing';
 import { moodName, sanitizeMoodName, sanitizeNote } from '../domain/name';
-import { MAX_SAVED, clampAxis, normalizeRecipe } from '../domain/recipe';
+import { MAX_SAVED, MAX_USER_PRESETS, clampAxis, normalizeRecipe } from '../domain/recipe';
 import { decodeShare } from '../domain/share';
 import type {
+  CardTemplate,
   CurrentMood,
   InstrumentId,
+  LayerMix,
   Locale,
   MoodRecipe,
   Quality,
   ReceivedMood,
   SavedMood,
+  SceneTheme,
   Settings,
+  UserPreset,
 } from '../domain/types';
 
 export const STORAGE_KEYS = {
@@ -21,9 +31,20 @@ export const STORAGE_KEYS = {
   breathLog: 'mood-synth:v1:breath-log',
   onboarded: 'mood-synth:v1:onboarded',
   schema: 'mood-synth:schema',
+  userPresets: 'mood-synth:v1:presets',
+  lastBackup: 'mood-synth:v1:last-backup',
+  breathCustom: 'mood-synth:v1:breath-custom',
 } as const;
 
 export const SCHEMA_VERSION = 2;
+
+export const DEFAULT_LAYERS: LayerMix = {
+  pad: true,
+  melody: true,
+  bell: true,
+  drone: true,
+  noise: true,
+};
 
 export const DEFAULT_SETTINGS: Settings = {
   volume: 60,
@@ -34,6 +55,10 @@ export const DEFAULT_SETTINGS: Settings = {
   soundOnByDefault: false,
   instrument: 'musicbox',
   language: 'ko',
+  cardTemplate: 'classic',
+  cardQr: true,
+  sceneTheme: 'hill',
+  layers: { ...DEFAULT_LAYERS },
 };
 
 export interface BreathLogEntry {
@@ -45,6 +70,21 @@ export interface BreathLogEntry {
 
 const INSTRUMENTS: readonly InstrumentId[] = ['pad', 'musicbox', 'epiano'];
 const LOCALES: readonly Locale[] = ['ko', 'en', 'ja'];
+const CARD_TEMPLATES: readonly CardTemplate[] = ['classic', 'minimal', 'diary'];
+const SCENE_THEMES: readonly SceneTheme[] = ['hill', 'sea', 'forest', 'city'];
+
+export function normalizeLayers(raw: unknown): LayerMix {
+  const src = isRecord(raw) ? raw : {};
+  const flag = (key: keyof LayerMix): boolean =>
+    typeof src[key] === 'boolean' ? (src[key] as boolean) : true;
+  return {
+    pad: flag('pad'),
+    melody: flag('melody'),
+    bell: flag('bell'),
+    drone: flag('drone'),
+    noise: flag('noise'),
+  };
+}
 
 function resolveStorage(storage?: Storage | null): Storage | null {
   if (storage !== undefined) return storage;
@@ -93,6 +133,12 @@ export function normalizeSettings(raw: unknown): Settings {
     ? (src.instrument as InstrumentId)
     : 'musicbox';
   const language: Locale = LOCALES.includes(src.language as Locale) ? (src.language as Locale) : 'ko';
+  const cardTemplate: CardTemplate = CARD_TEMPLATES.includes(src.cardTemplate as CardTemplate)
+    ? (src.cardTemplate as CardTemplate)
+    : 'classic';
+  const sceneTheme: SceneTheme = SCENE_THEMES.includes(src.sceneTheme as SceneTheme)
+    ? (src.sceneTheme as SceneTheme)
+    : 'hill';
   return {
     volume,
     pauseWhenHidden: typeof src.pauseWhenHidden === 'boolean' ? src.pauseWhenHidden : true,
@@ -102,7 +148,62 @@ export function normalizeSettings(raw: unknown): Settings {
     soundOnByDefault: false,
     instrument,
     language,
+    cardTemplate,
+    cardQr: typeof src.cardQr === 'boolean' ? src.cardQr : true,
+    sceneTheme,
+    layers: normalizeLayers(src.layers),
   };
+}
+
+/** 사용자 프리셋 정리: id·이름·레시피 범위 보정. */
+export function normalizeUserPreset(raw: unknown, index = 0): UserPreset | null {
+  if (!isRecord(raw) || !isRecord(raw.recipe)) return null;
+  const recipe = normalizeRecipe(raw.recipe);
+  const name = sanitizeMoodName(raw.name);
+  const id =
+    typeof raw.id === 'string' && raw.id.trim()
+      ? raw.id.trim().slice(0, 80)
+      : `preset-${index}-${recipe.seed}`;
+  return { id, name: name || moodName(recipe), recipe };
+}
+
+export function readUserPresets(storage?: Storage | null): UserPreset[] {
+  const raw = readJson(resolveStorage(storage), STORAGE_KEYS.userPresets);
+  if (!Array.isArray(raw)) return [];
+  const out: UserPreset[] = [];
+  for (const item of raw) {
+    const preset = normalizeUserPreset(item, out.length);
+    if (preset) out.push(preset);
+    if (out.length >= MAX_USER_PRESETS) break;
+  }
+  return out;
+}
+
+export function writeUserPresets(list: readonly UserPreset[], storage?: Storage | null): void {
+  const clean: UserPreset[] = [];
+  for (const item of list) {
+    const preset = normalizeUserPreset(item, clean.length);
+    if (preset) clean.push(preset);
+    if (clean.length >= MAX_USER_PRESETS) break;
+  }
+  writeJson(resolveStorage(storage), STORAGE_KEYS.userPresets, clean);
+}
+
+export function readLastBackup(storage?: Storage | null): number | null {
+  const raw = readJson(resolveStorage(storage), STORAGE_KEYS.lastBackup);
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
+}
+
+export function writeLastBackup(at: number, storage?: Storage | null): void {
+  writeJson(resolveStorage(storage), STORAGE_KEYS.lastBackup, at);
+}
+
+export function readBreathCustom(storage?: Storage | null): BreathCustom {
+  return normalizeBreathCustom(readJson(resolveStorage(storage), STORAGE_KEYS.breathCustom));
+}
+
+export function writeBreathCustom(custom: BreathCustom, storage?: Storage | null): void {
+  writeJson(resolveStorage(storage), STORAGE_KEYS.breathCustom, normalizeBreathCustom(custom));
 }
 
 export function normalizeSavedMood(raw: unknown, fallbackDate = 0): SavedMood | null {

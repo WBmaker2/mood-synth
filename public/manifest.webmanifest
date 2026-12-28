@@ -37,6 +37,12 @@
   "shortcuts": [
     { "name": "새 기분 만들기", "short_name": "스튜디오", "url": "./#studio", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "저장한 기분", "short_name": "목록", "url": "./#list", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "수업 모드", "short_name": "수업", "url": "./#classroom", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] }
-  ]
+    { "name": "수업 모드", "short_name": "수업", "url": "./#classroom", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "기분 여정", "short_name": "여정", "url": "./#journey", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  }
 }

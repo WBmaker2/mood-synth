@@ -145,4 +145,59 @@ test.describe('접근성(a11y) 자동 점검', () => {
     await expect(page.locator('#share-listen-btn')).toBeVisible();
     await scan(page, 'share view');
   });
+
+  test('v2.0 새 모달과 지도·여정·릴레이 화면', async ({ page }) => {
+    await seed(page);
+    await page.goto(`${BASE}?e2e=a11y-v2#studio`);
+    await expect(page.locator('#mood-name')).toBeVisible();
+    await page.locator('.onboarding-dismiss').click();
+    await page.locator('.layer-summary').click();
+    await page.locator('#spectrum-toggle').check();
+    await scan(page, 'studio v2 panels');
+
+    const modals: Array<[string, string, string]> = [
+      ['#card-btn', '.modal-card', 'card modal'],
+      ['#preset-manage-btn', '.modal-presets', 'preset manager'],
+      ['#pack-btn', '.modal-packs', 'packs modal'],
+      ['#daily-btn', '.modal-daily', 'daily modal'],
+      ['#embed-btn', '.modal-embed', 'embed modal'],
+      ['#wallpaper-btn', '.modal-wallpaper', 'wallpaper modal'],
+    ];
+    for (const [trigger, modalSel, label] of modals) {
+      await page.locator(trigger).click();
+      await expect(page.locator(modalSel)).toBeVisible();
+      await scan(page, label);
+      await page.keyboard.press('Escape');
+      await expect(page.locator(modalSel)).toHaveCount(0);
+    }
+
+    await page.goto(`${BASE}?e2e=a11y-v2#settings`);
+    await expect(page.locator('.settings-view')).toBeVisible();
+    await scan(page, 'settings v2');
+
+    await page.goto(`${BASE}?e2e=a11y-v2#map`);
+    await expect(page.locator('.map-view')).toBeVisible();
+    await scan(page, 'mood map');
+
+    await page.goto(`${BASE}?e2e=a11y-v2#journey`);
+    await expect(page.locator('.journey-view')).toBeVisible();
+    await page.locator('.journey-add-saved').first().click();
+    await page.locator('.journey-add-saved').nth(1).click();
+    await scan(page, 'journey view');
+
+    await page.goto(`${BASE}?e2e=a11y-v2#m=1.30.30.30.70.1a2b`);
+    await page.locator('#share-reply-btn').click();
+    await expect(page.locator('.modal-relay-compose')).toBeVisible();
+    await scan(page, 'relay compose modal');
+    await page.keyboard.press('Escape');
+
+    await page.goto(`${BASE}?e2e=a11y-v2#r=1.30.30.30.70.3f.62.78.82.30.co`);
+    await expect(page.locator('.relay-view')).toBeVisible();
+    await scan(page, 'relay view');
+
+    await page.goto(`${BASE}?e2e=a11y-v2#received`);
+    await page.locator('[data-action="similar"]').first().click();
+    await expect(page.locator('.modal-similar')).toBeVisible();
+    await scan(page, 'similar modal');
+  });
 });

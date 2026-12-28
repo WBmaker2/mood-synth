@@ -127,7 +127,7 @@ export function sanitizeMoodName(input: unknown): string {
   return Array.from(collapsed).slice(0, MAX_NAME).join('').trim();
 }
 
-/** 메모 정리: 한 줄로 합치고 최대 40자. */
+/** 메모 정리: 한 줄로 합치고 최대 200자. */
 export function sanitizeNote(input: unknown): string {
   if (typeof input !== 'string') return '';
   const collapsed = input.replace(/\s+/g, ' ').trim();

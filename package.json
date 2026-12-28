@@ -1,7 +1,7 @@
 {
   "name": "mood-synth",
   "private": true,
-  "version": "1.1.0",
+  "version": "2.0.0",
   "type": "module",
   "description": "무드 신스 — 슬라이더 4개로 기분을 소리와 하늘·날씨로 합성하는 오프라인 웹 앱",
   "scripts": {
@@ -16,7 +16,11 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run build",
+    "updates": "node scripts/gen-updates.mjs",
+    "updates:check": "node scripts/gen-updates.mjs --check",
+    "budget": "node scripts/check-budget.mjs",
+    "bump": "node scripts/bump-version.mjs",
+    "verify": "npm run typecheck && npm run lint && npm run updates:check && npm test && npm run build && npm run budget",
     "test:e2e:chromium": "playwright test --project=chromium"
   },
   "devDependencies": {

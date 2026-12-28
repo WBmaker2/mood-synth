@@ -1,15 +1,24 @@
 import type { ViewContext } from '../app/context';
 import {
-  BREATH_PATTERNS,
   BREATH_PATTERN_IDS,
   breathAt,
+  breathPatternFromCustom,
+  getBreathPattern,
+  type BreathCustom,
+  type BreathPattern,
   type BreathPatternId,
   type BreathPhaseKind,
 } from '../domain/breathing';
 import { formatLogTime } from '../i18n/format';
 import { getLocale, t, type MessageKey } from '../i18n';
 import { breathPatternLabel, breathPatternShort } from '../i18n/labels';
-import { appendBreathLog, readBreathLog, writeBreathLog } from '../storage/local';
+import {
+  appendBreathLog,
+  readBreathCustom,
+  readBreathLog,
+  writeBreathCustom,
+  writeBreathLog,
+} from '../storage/local';
 import { announce, el, iconSpan, toast } from './dom';
 import { isClosingAllModals, openModal, type ModalHandle } from './modal';
 
@@ -20,11 +29,20 @@ const PHASE_KEYS: Record<BreathPhaseKind, MessageKey> = {
   holdOut: 'breath.holdOut',
 };
 
-const HINT_KEYS: Record<BreathPatternId, MessageKey> = {
+const HINT_KEYS: Record<Exclude<BreathPatternId, 'custom'>, MessageKey> = {
   '4-6': 'breath.hint46',
   box: 'breath.hintBox',
   'long-exhale': 'breath.hintLong',
 };
+
+function customDesc(c: BreathCustom): string {
+  return t('breath.customDesc', {
+    inhale: c.inhale,
+    holdIn: c.holdIn,
+    exhale: c.exhale,
+    holdOut: c.holdOut,
+  });
+}
 
 function sanitizeReflection(input: string): string {
   return Array.from(input.replace(/\s+/g, ' ').trim()).slice(0, 60).join('').trim();
@@ -38,6 +56,8 @@ export function openBreathingModal(ctx: ViewContext): void {
   const { store, engine } = ctx;
   const locale = getLocale();
   let patternId: BreathPatternId = '4-6';
+  let custom: BreathCustom = readBreathCustom();
+  let patternObj: BreathPattern = getBreathPattern('4-6', custom);
 
   const phaseEl = el('p', { class: 'breath-phase', text: t('breath.idle') });
   const countEl = el('span', { class: 'breath-count', attrs: { 'aria-hidden': 'true' } });
@@ -48,13 +68,13 @@ export function openBreathingModal(ctx: ViewContext): void {
   );
   const stage = el('div', { class: 'breath-stage' }, circle);
   const srPhase = el('p', { class: 'sr-only', attrs: { 'aria-live': 'polite', 'aria-atomic': 'true' } });
-  const hintEl = el('p', { class: 'breath-hint', text: t(HINT_KEYS[patternId]) });
+  const hintEl = el('p', { class: 'breath-hint', text: t('breath.hint46') });
   const patternDescEl = el('p', {
     class: 'field-hint breath-pattern-desc',
-    text: breathPatternLabel(patternId),
+    text: breathPatternLabel('4-6'),
   });
 
-  const patternButtons = new Map<BreathPatternId, HTMLButtonElement>();
+  const patternButtons = new Map<Exclude<BreathPatternId, 'custom'>, HTMLButtonElement>();
   const patternGroup = el(
     'div',
     { class: 'segmented breath-patterns', attrs: { role: 'group', 'aria-label': t('breath.patternAria') } },
@@ -69,10 +89,102 @@ export function openBreathingModal(ctx: ViewContext): void {
         },
         text: breathPatternShort(id),
       });
-      btn.addEventListener('click', () => selectPattern(id));
-      patternButtons.set(id, btn);
+      btn.addEventListener('click', () => selectPattern(id as Exclude<BreathPatternId, 'custom'>));
+      patternButtons.set(id as Exclude<BreathPatternId, 'custom'>, btn);
       return btn;
     }),
+  );
+  const customBtn = el(
+    'button',
+    {
+      class: 'btn btn-soft btn-small breath-custom-btn',
+      attrs: { type: 'button', id: 'breath-custom-btn', 'aria-pressed': 'false' },
+    },
+    iconSpan('settings', 15),
+    el('span', { text: t('breath.pCustomShort') }),
+  );
+  customBtn.addEventListener('click', () => selectPattern('custom'));
+
+  const customInputs: Array<{ key: keyof BreathCustom; input: HTMLInputElement; min: number }> = (
+    [
+      { key: 'inhale', min: 1 },
+      { key: 'holdIn', min: 0 },
+      { key: 'exhale', min: 1 },
+      { key: 'holdOut', min: 0 },
+    ] as Array<{ key: keyof BreathCustom; min: number }>
+  ).map(({ key, min }) => {
+    const input = el('input', {
+      class: 'breath-custom-input',
+      attrs: {
+        type: 'number',
+        id: `breath-custom-${key}`,
+        min,
+        max: 12,
+        step: 1,
+        value: custom[key],
+        'aria-label': t(`breath.custom_${key}` as MessageKey),
+      },
+    });
+    input.addEventListener('change', () => {
+      const next: BreathCustom = { ...custom, [key]: Number(input.value) };
+      custom = {
+        inhale: Math.min(12, Math.max(1, Math.round(Number(next.inhale) || 4))),
+        holdIn: Math.min(12, Math.max(0, Math.round(Number(next.holdIn) || 0))),
+        exhale: Math.min(12, Math.max(1, Math.round(Number(next.exhale) || 6))),
+        holdOut: Math.min(12, Math.max(0, Math.round(Number(next.holdOut) || 0))),
+      };
+      writeBreathCustom(custom);
+      for (const item of customInputs) item.input.value = String(custom[item.key]);
+      if (patternId === 'custom') {
+        patternObj = breathPatternFromCustom(custom);
+        engine.setBreathPattern(patternObj);
+        patternDescEl.textContent = customDesc(custom);
+        hintEl.textContent = t('breath.hintCustom');
+        lastPhaseKey = '';
+        update();
+      }
+    });
+    return { key, input, min };
+  });
+  const customEditor = el(
+    'div',
+    { class: 'breath-custom-editor', attrs: { id: 'breath-custom-editor', hidden: true } },
+    customInputs.map((item) =>
+      el(
+        'label',
+        { class: 'breath-custom-field', attrs: { for: `breath-custom-${item.key}` } },
+        el('span', { text: t(`breath.custom_${item.key}` as MessageKey) }),
+        item.input,
+      ),
+    ),
+  );
+
+  const vibrateSupported = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+  const vibrateInput = el('input', { attrs: { type: 'checkbox', id: 'breath-vibrate' } });
+  vibrateInput.checked = vibrateSupported;
+  const vibrateHints = el('span', {
+    class: 'switch-hint',
+    text: vibrateSupported ? t('breath.vibrateHint') : t('breath.vibrateUnsupported'),
+  });
+  const vibrateRow = el(
+    'label',
+    { class: 'switch-row breath-vibrate-row', attrs: { for: 'breath-vibrate', hidden: !vibrateSupported } },
+    vibrateInput,
+    el(
+      'span',
+      { class: 'switch-text' },
+      el('span', { class: 'switch-title', text: t('breath.vibrate') }),
+      vibrateHints,
+    ),
+  );
+  const zenBtn = el(
+    'button',
+    {
+      class: 'btn btn-ghost btn-small breath-zen-btn',
+      attrs: { type: 'button', id: 'breath-zen-btn', 'aria-pressed': 'false' },
+    },
+    iconSpan('sparkle', 15),
+    el('span', { text: t('breath.zen') }),
   );
 
   const syncInput = el('input', { attrs: { type: 'checkbox', id: 'breath-sync' } });
@@ -136,6 +248,7 @@ export function openBreathingModal(ctx: ViewContext): void {
   const body = el(
     'div',
     { class: 'breath-body' },
+    el('div', { class: 'breath-mode-row' }, zenBtn, customBtn),
     stage,
     srPhase,
     hintEl,
@@ -144,10 +257,12 @@ export function openBreathingModal(ctx: ViewContext): void {
       { class: 'breath-pattern-block' },
       el('p', { class: 'section-label', text: t('breath.pattern') }),
       patternGroup,
+      customEditor,
       patternDescEl,
     ),
     syncRow,
-    el('p', { class: 'field-hint', text: t('breath.disclaimer') }),
+    vibrateRow,
+    el('p', { class: 'field-hint breath-safety', text: t('breath.disclaimer') }),
     logHost,
   );
 
@@ -157,7 +272,7 @@ export function openBreathingModal(ctx: ViewContext): void {
   let lastPhaseKey = '';
   let modal: ModalHandle | null = null;
 
-  const pattern = (): (typeof BREATH_PATTERNS)[BreathPatternId] => BREATH_PATTERNS[patternId];
+  const pattern = (): BreathPattern => patternObj;
 
   const updateSyncHint = (): void => {
     if (!syncEnabled) {
@@ -199,6 +314,14 @@ export function openBreathingModal(ctx: ViewContext): void {
         phase: phaseText,
         seconds: state.phase.seconds,
       });
+      if (vibrateSupported && vibrateInput.checked) {
+        try {
+          const ms = state.phase.kind === 'inhale' ? 35 : state.phase.kind === 'exhale' ? 70 : 15;
+          navigator.vibrate(ms);
+        } catch {
+          // ignore
+        }
+      }
     }
   };
 
@@ -216,13 +339,28 @@ export function openBreathingModal(ctx: ViewContext): void {
   function selectPattern(id: BreathPatternId): void {
     patternId = id;
     for (const [key, btn] of patternButtons) btn.setAttribute('aria-pressed', String(key === id));
-    hintEl.textContent = t(HINT_KEYS[id]);
-    patternDescEl.textContent = breathPatternLabel(id);
-    engine.setBreathPattern(id);
+    customBtn.setAttribute('aria-pressed', String(id === 'custom'));
+    customEditor.hidden = id !== 'custom';
+    if (id === 'custom') {
+      patternObj = breathPatternFromCustom(custom);
+      hintEl.textContent = t('breath.hintCustom');
+      patternDescEl.textContent = customDesc(custom);
+    } else {
+      patternObj = getBreathPattern(id, custom);
+      hintEl.textContent = t(HINT_KEYS[id]);
+      patternDescEl.textContent = breathPatternLabel(id);
+    }
+    engine.setBreathPattern(patternObj);
     updateSyncHint();
     lastPhaseKey = '';
     update();
   }
+
+  zenBtn.addEventListener('click', () => {
+    const on = !body.classList.contains('zen');
+    body.classList.toggle('zen', on);
+    zenBtn.setAttribute('aria-pressed', String(on));
+  });
 
   startBtn.addEventListener('click', () => {
     running = !running;
@@ -241,7 +379,7 @@ export function openBreathingModal(ctx: ViewContext): void {
   });
 
   syncInput.addEventListener('change', () => {
-    engine.setBreathSync(syncInput.checked, patternId);
+    engine.setBreathSync(syncInput.checked, patternObj);
     updateSyncHint();
     if (syncInput.checked && !store.state.playing) {
       announce(t('breath.syncOnIdle'));

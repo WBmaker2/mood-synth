@@ -2992,3 +2992,1145 @@ select.text-input option {
     min-height: auto;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════
+   v2.0 추가분: 슬라이더 숫자 입력·레이어/스펙트럼·프리셋/팩·
+   카드 옵션·임베드·월페이퍼·라디오 수면·릴레이·지도·여정·
+   수업 보드/딕테이션/타이머/발표 모드·호흡 확장·교사 자료
+   ═══════════════════════════════════════════════════════════ */
+
+.slider-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.slider-number {
+  width: 68px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(6, 9, 22, 0.5);
+  color: var(--text);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.slider-number:focus-visible {
+  border-color: var(--focus);
+}
+
+.note-input {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  line-height: 1.5;
+  font: inherit;
+}
+.preset-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.user-preset-chips:empty {
+  display: none;
+}
+.user-preset-chips {
+  margin-top: 8px;
+}
+.user-preset-chip {
+  border-style: dashed;
+}
+.user-preset-chip[aria-pressed='true'] {
+  border-style: solid;
+}
+.preset-manager,
+.pack-body {
+  display: grid;
+  gap: 16px;
+}
+.preset-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.preset-save-row .text-input {
+  flex: 1 1 200px;
+}
+.user-preset-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.user-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.user-preset-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.user-preset-name {
+  overflow-wrap: anywhere;
+}
+.user-preset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pack-row {
+  margin-top: 8px;
+}
+
+.layer-panel {
+  margin-top: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: rgba(6, 9, 22, 0.32);
+  padding: 10px 14px;
+}
+.layer-summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  cursor: pointer;
+}
+.layer-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+.layer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 0.86rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.layer-chip input {
+  width: 18px;
+  height: 18px;
+  accent-color: #ffd479;
+}
+.spectrum-row {
+  margin-top: 4px;
+}
+.spectrum-canvas {
+  width: 100%;
+  max-width: 360px;
+  height: 60px;
+  margin-top: 6px;
+  border-radius: 12px;
+  background: rgba(6, 9, 22, 0.45);
+}
+
+.nav-install {
+  gap: 6px;
+}
+.offline-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  border: 1px solid var(--border);
+  color: var(--text-soft);
+}
+.offline-status.is-offline {
+  border-color: rgba(255, 152, 152, 0.5);
+  color: #ffd6d6;
+  background: rgba(255, 120, 120, 0.12);
+}
+.offline-status.is-ready {
+  border-color: rgba(143, 227, 208, 0.4);
+  color: #c9f5ec;
+  background: rgba(143, 227, 208, 0.08);
+}
+
+/* 카드 옵션 */
+.modal-card .modal-body,
+.modal-wide .modal-body {
+  min-width: 0;
+}
+.card-dialog {
+  display: grid;
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.card-dialog-preview {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+.card-preview-canvas {
+  width: 100%;
+  max-width: 270px;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: #0a0d1a;
+}
+.card-dialog-options {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.embed-body {
+  display: grid;
+  gap: 10px;
+}
+.embed-code {
+  width: 100%;
+  min-height: 108px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  resize: vertical;
+}
+.wallpaper-dialog {
+  display: grid;
+  gap: 12px;
+}
+.radio-list-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.radio-list-row .radio-row {
+  margin: 0;
+}
+
+/* 라디오 수면 타이머 */
+.radio-sleep-row {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.radio-sleep-select {
+  width: auto;
+  min-width: 120px;
+  min-height: 44px;
+}
+.radio-sleep-info {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.radio-keep-row {
+  margin: 4px 0 12px;
+}
+
+/* 오늘의 무드 · 비슷한 기분 */
+.daily-body {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.daily-canvas {
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+}
+.daily-name {
+  font-family: var(--font-serif);
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+.similar-body {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.similar-thumb {
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.similar-name {
+  font-family: var(--font-serif);
+  font-size: 1.3rem;
+}
+.similar-note {
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+.install-steps {
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 6px;
+}
+
+/* 기분 릴레이 */
+.relay-compose {
+  display: grid;
+  gap: 14px;
+}
+.relay-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+.relay-side {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  min-width: 0;
+}
+.relay-mini-canvas,
+.relay-small-canvas {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.relay-plus {
+  color: var(--gold);
+  font-size: 1.4rem;
+}
+.relay-mixed {
+  padding: 12px 14px;
+  display: grid;
+  gap: 2px;
+}
+.relay-mixed-name {
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+}
+.relay-code {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(6, 9, 22, 0.5);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.relay-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: stretch;
+}
+.relay-scene {
+  min-height: 260px;
+}
+.relay-mixed-head {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.relay-originals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+.relay-small {
+  padding: 12px;
+  display: grid;
+  gap: 6px;
+}
+.relay-small-name {
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+}
+
+/* 기분 지도 */
+.map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+}
+.map-toolbar label {
+  font-weight: 650;
+  font-size: 0.86rem;
+}
+.map-toolbar select {
+  min-height: 44px;
+  width: auto;
+}
+.map-hint {
+  flex: 1 1 220px;
+}
+.map-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.mood-map-plot {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  min-height: 300px;
+  margin: 18px 26px 34px 46px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+}
+.map-axis-title {
+  position: absolute;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  letter-spacing: 0.04em;
+}
+.map-axis-title-x {
+  bottom: -28px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.map-axis-title-y {
+  top: 50%;
+  left: -40px;
+  transform: translateY(-50%) rotate(-90deg);
+  transform-origin: center;
+  white-space: nowrap;
+}
+.map-axis-end {
+  position: absolute;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.map-axis-x-low {
+  left: -8px;
+  bottom: -24px;
+}
+.map-axis-x-high {
+  right: -10px;
+  bottom: -24px;
+}
+.map-axis-y-low {
+  left: 6px;
+  bottom: 4px;
+  display: none;
+}
+.map-axis-y-high {
+  left: 6px;
+  top: 4px;
+  display: none;
+}
+.map-grid-line {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+.map-grid-v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.map-grid-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.map-point {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  transform: translate(-50%, 50%);
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+}
+.map-point:hover {
+  z-index: 2;
+  transform: translate(-50%, 50%) scale(1.08);
+}
+.map-point[aria-pressed='true'] {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  z-index: 3;
+}
+.map-detail-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+}
+.map-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.map-detail-info {
+  display: grid;
+  gap: 6px;
+}
+.map-detail-name {
+  font-family: var(--font-serif);
+  font-size: 1.2rem;
+}
+.map-detail-note {
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 기분 여정 */
+.journey-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 18px;
+  align-items: start;
+}
+.journey-grid .journey-builder {
+  grid-column: 1 / -1;
+}
+.journey-scene {
+  min-height: 260px;
+}
+.journey-head {
+  display: grid;
+  gap: 10px;
+}
+.journey-clock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.journey-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.journey-builder {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  min-width: 0;
+}
+.journey-stops {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.journey-stop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+}
+.journey-stop-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 212, 121, 0.18);
+  color: #fff2d2;
+  font-weight: 750;
+  font-size: 0.82rem;
+  flex: none;
+}
+.journey-stop-info {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.journey-stop-empty {
+  padding: 8px 0;
+}
+.journey-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.journey-saved-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.journey-add-saved {
+  min-width: 0;
+}
+.journey-add-plus {
+  margin-left: auto;
+  color: var(--gold);
+  font-weight: 800;
+}
+.journey-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.journey-action-row,
+.journey-share-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.journey-loop-row {
+  margin: 2px 0;
+}
+
+/* 수업 타이머·발표 모드 */
+.classroom-timer {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  margin-top: 16px;
+}
+.timer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.timer-display {
+  font-size: 2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #fff2d2;
+  letter-spacing: 0.04em;
+}
+.timer-presets .seg-btn {
+  min-width: 64px;
+}
+.timer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.classroom-board,
+.classroom-dictation {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  margin-top: 16px;
+  min-width: 0;
+}
+.board-input {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.84rem;
+}
+.board-actions,
+.dictation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.board-layout {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+.board-card {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  min-width: 0;
+}
+.board-card-canvas,
+.board-combo-canvas,
+.dictation-canvas {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.board-card-name {
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.board-side {
+  display: grid;
+  gap: 12px;
+}
+.board-stats,
+.board-combined {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.board-stat-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.board-stat-label {
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+.board-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.board-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd479, #ff9d7a);
+}
+.board-stat-value {
+  font-size: 0.8rem;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+.board-combined {
+  grid-template-columns: minmax(0, 180px) minmax(0, 1fr);
+  align-items: center;
+}
+.board-combined-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.board-combined-name {
+  font-family: var(--font-serif);
+  font-size: 1.2rem;
+}
+.board-combined-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.dictation-sliders {
+  display: grid;
+  gap: 8px;
+}
+.dictation-result {
+  min-width: 0;
+}
+.dictation-reveal {
+  display: grid;
+  grid-template-columns: minmax(0, 180px) minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px;
+  align-items: start;
+}
+.dictation-reveal-info {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.dictation-target-name {
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+}
+.dictation-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.dictation-row {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.86rem;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.dictation-axis {
+  font-weight: 700;
+}
+.dictation-values {
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+.dictation-diff {
+  font-weight: 700;
+  color: #fff2d2;
+  font-variant-numeric: tabular-nums;
+}
+.dictation-gap {
+  font-weight: 700;
+  margin-top: 4px;
+}
+.kiosk-exit {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 60;
+  box-shadow: var(--shadow-md);
+}
+body.classroom-kiosk .app-header,
+body.classroom-kiosk .app-footer,
+body.classroom-kiosk .no-print,
+body.classroom-kiosk .classroom-timer,
+body.classroom-kiosk .classroom-quiz,
+body.classroom-kiosk .classroom-board,
+body.classroom-kiosk .classroom-dictation,
+body.classroom-kiosk .toast-region,
+body.classroom-kiosk .skip-link {
+  display: none !important;
+}
+body.classroom-kiosk .view-root {
+  max-width: none;
+  padding: 0;
+  margin: 0;
+}
+body.classroom-kiosk .classroom-view {
+  padding: 0;
+  min-height: 100vh;
+}
+body.classroom-kiosk .classroom-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 0;
+  background: var(--bg);
+}
+body.classroom-kiosk .classroom-scene {
+  border-radius: 0;
+  min-height: 100vh;
+}
+body.classroom-kiosk .classroom-info {
+  border-radius: 0;
+  align-content: center;
+  overflow-y: auto;
+  padding: clamp(20px, 3vw, 48px);
+}
+body.classroom-kiosk .classroom-tools {
+  padding-right: 150px;
+}
+
+/* 호흡 확장 */
+.breath-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.breath-custom-editor {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.breath-custom-field {
+  display: grid;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+.breath-custom-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(6, 9, 22, 0.5);
+  color: var(--text);
+  font-weight: 700;
+  text-align: center;
+}
+.breath-vibrate-row {
+  margin-top: 6px;
+}
+.breath-body.zen {
+  background: radial-gradient(circle at 50% 35%, rgba(12, 16, 36, 0.96), rgba(4, 6, 14, 0.99));
+  border-radius: 18px;
+}
+.breath-body.zen .breath-pattern-block,
+.breath-body.zen .breath-log,
+.breath-body.zen .switch-row,
+.breath-body.zen .breath-hint,
+.breath-body.zen .breath-safety {
+  opacity: 0.32;
+}
+.breath-body.zen .breath-stage {
+  min-height: 46vh;
+}
+.breath-safety {
+  border-left: 3px solid rgba(255, 212, 121, 0.55);
+  padding-left: 10px;
+  color: var(--text-soft);
+}
+
+/* 설정 추가 */
+.segmented-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+}
+.segmented-4 .seg-btn {
+  min-width: 0;
+  padding: 8px 6px;
+}
+.settings-select {
+  max-width: 260px;
+  min-height: 44px;
+  margin-bottom: 8px;
+}
+.backup-reminder {
+  color: #ffe3b3;
+  border-left: 3px solid rgba(255, 212, 121, 0.55);
+  padding-left: 10px;
+}
+.settings-version {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+/* 교사 자료 확장 */
+.teacher-subject-activities {
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 10px;
+}
+.teacher-subject-activity p {
+  margin-top: 2px;
+  color: #3d3428;
+}
+.diary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.diary-day {
+  border: 1px solid #d8ccb6;
+  border-radius: 12px;
+  padding: 10px 12px;
+  break-inside: avoid;
+  background: #fffdf8;
+}
+.diary-day-title {
+  font-size: 11pt;
+  margin-bottom: 6px;
+  color: #6a5a44;
+}
+.diary-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 9.5pt;
+  margin: 4px 0;
+}
+.diary-field-label {
+  font-weight: 700;
+  color: #4a3f30;
+  flex: none;
+}
+.teacher-blank-full {
+  flex: 1 1 100%;
+  min-width: 100%;
+}
+
+/* 인쇄 범위: 기분 일기·교과 확장 */
+@media print {
+  body.printing-teacher.print-diary .sheet-card,
+  body.printing-teacher.print-diary .sheet-lesson,
+  body.printing-teacher.print-diary .sheet-worksheet,
+  body.printing-teacher.print-diary .sheet-subject {
+    display: none !important;
+  }
+  body.printing-teacher.print-diary .sheet-diary {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  body.printing-teacher.print-lesson .sheet-card,
+  body.printing-teacher.print-lesson .sheet-diary {
+    display: none !important;
+  }
+  body.printing-teacher.print-card .sheet-lesson,
+  body.printing-teacher.print-card .sheet-worksheet,
+  body.printing-teacher.print-card .sheet-subject,
+  body.printing-teacher.print-card .sheet-diary {
+    display: none !important;
+  }
+  body.printing-teacher .sheet-diary .diary-day,
+  body.printing-teacher .sheet-subject .teacher-section {
+    break-inside: avoid;
+  }
+  body.printing-teacher .teacher-subject-activity {
+    break-inside: avoid;
+  }
+  body.printing-teacher .diary-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  body.printing-calendar .app-header,
+  body.printing-calendar .app-footer,
+  body.printing-calendar .no-print,
+  body.printing-calendar .toast-region,
+  body.printing-calendar .head-links,
+  body.printing-calendar .view-lead,
+  body.printing-calendar .cal-toolbar .btn {
+    display: none !important;
+  }
+  body.printing-calendar .view-root {
+    max-width: none;
+    padding: 0;
+  }
+  body.printing-calendar .cal-panel {
+    box-shadow: none;
+    border: 1px solid #999;
+    background: #fff !important;
+    color: #111 !important;
+  }
+}
+
+/* 새 화면 반응형 */
+@media (max-width: 900px) {
+  .relay-grid,
+  .map-layout,
+  .journey-grid {
+    grid-template-columns: 1fr;
+  }
+  .card-dialog {
+    grid-template-columns: 1fr;
+  }
+  .card-dialog-preview {
+    justify-items: start;
+  }
+  .card-preview-canvas {
+    max-width: 220px;
+  }
+  .board-combined,
+  .dictation-reveal {
+    grid-template-columns: 1fr;
+  }
+  body.classroom-kiosk .classroom-stage {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  body.classroom-kiosk .classroom-scene {
+    min-height: 0;
+  }
+}
+@media (max-width: 640px) {
+  .relay-pair {
+    grid-template-columns: 1fr;
+  }
+  .relay-plus {
+    justify-self: center;
+  }
+  .relay-originals {
+    grid-template-columns: 1fr;
+  }
+  .radio-list-row {
+    grid-template-columns: 1fr;
+  }
+  .breath-custom-editor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .diary-grid {
+    grid-template-columns: 1fr;
+  }
+  .mood-map-plot {
+    margin: 14px 16px 32px 34px;
+    min-height: 260px;
+  }
+  .map-axis-title-y {
+    left: -32px;
+  }
+  .dictation-row {
+    grid-template-columns: 60px minmax(0, 1fr) auto;
+    font-size: 0.8rem;
+  }
+  .segmented-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 접근성: 고대비·강제 색상 */
+@media (prefers-contrast: more) {
+  :root {
+    --border: rgba(255, 255, 255, 0.35);
+    --border-strong: rgba(255, 255, 255, 0.55);
+    --text-muted: #c9d1e6;
+  }
+  .panel,
+  .preset-chip,
+  .layer-chip,
+  .btn,
+  .text-input {
+    border-color: rgba(255, 255, 255, 0.5) !important;
+  }
+  .field-hint {
+    color: #d7deef;
+  }
+}
+@media (forced-colors: active) {
+  .btn,
+  .preset-chip,
+  .layer-chip,
+  .seg-btn,
+  .map-point,
+  .panel {
+    border: 1px solid ButtonText;
+  }
+  .preset-chip[aria-pressed='true'],
+  .seg-btn[aria-pressed='true'],
+  .map-point[aria-pressed='true'] {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+  .board-bar-fill,
+  .breath-circle-inner {
+    forced-color-adjust: none;
+  }
+  .map-point,
+  .scene-canvas,
+  .mood-thumb-canvas,
+  .card-preview-canvas {
+    forced-color-adjust: none;
+  }
+}
+.dictation-status {
+  min-height: 1.4em;
+  font-weight: 650;
+  color: var(--text-soft);
+}
+/* position:absolute 기본값을 쓰는 mood-thumb을 카드형 썸네일에서는 흐름 안에 둔다 */
+.map-thumb,
+.similar-thumb {
+  position: relative;
+  inset: auto;
+}

@@ -1,7 +1,8 @@
 import { clampAxis, normalizeRecipe } from '../domain/recipe';
-import { getBreathPattern, type BreathPatternId } from '../domain/breathing';
-import type { InstrumentId, KeyId, MoodRecipe } from '../domain/types';
+import { getBreathPattern, type BreathPattern, type BreathPatternId } from '../domain/breathing';
+import type { InstrumentId, KeyId, LayerMix, MoodRecipe } from '../domain/types';
 import { buildBreathWave } from './breath-wave';
+import { createTickClock } from './clock';
 import { deriveAudioParams, type AudioParams } from './mapping';
 import { createPinkNoiseBuffer, createReverbImpulse } from './noise';
 import { droneMidi, melodyMidiFromDegree, noteFreq } from './scales';
@@ -9,6 +10,7 @@ import {
   barDuration,
   barNoiseFactor,
   generateBar,
+  generateCounterLine,
   noteOffsetSec,
   notesPerBar,
   stepDuration,
@@ -43,8 +45,13 @@ interface Graph {
   wet: GainNode;
   padFilter: BiquadFilterNode;
   padPost: GainNode;
+  padOut: GainNode;
   padLfo: OscillatorNode;
   padLfoDepth: GainNode;
+  melodyBus: GainNode;
+  bellBus: GainNode;
+  droneBus: GainNode;
+  noiseBus: GainNode;
   droneOsc: OscillatorNode;
   droneGain: GainNode;
   noiseFilter: BiquadFilterNode;
@@ -61,6 +68,8 @@ interface Graph {
   breathDepth: GainNode | null;
   voices: Set<AudioScheduledSourceNode>;
 }
+
+const ALL_LAYERS: LayerMix = { pad: true, melody: true, bell: true, drone: true, noise: true };
 
 type AudioContextCtor = new (options?: AudioContextOptions) => AudioContext;
 type NavigatorWithAudioSession = Navigator & { audioSession?: { type?: string } };
@@ -87,9 +96,11 @@ export class MoodAudioEngine {
   private hidden = false;
   private intentionalSuspend = false;
   private breathSync = false;
-  private breathPattern: BreathPatternId = '4-6';
+  private breathPattern: BreathPattern = getBreathPattern('4-6');
+  private layers: LayerMix = { ...ALL_LAYERS };
+  private analyser: AnalyserNode | null = null;
 
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly clock = createTickClock();
   private teardownTimer: ReturnType<typeof setTimeout> | null = null;
 
   // 스케줄러 상태
@@ -102,6 +113,7 @@ export class MoodAudioEngine {
   private step = 0;
   private nextStepTime = 0;
   private barNotes: BarNote[] = [];
+  private counterNotes: BarNote[] = [];
   private pendingSeed: number | null = null;
 
   constructor(recipe: MoodRecipe, opts: { volume?: number; instrument?: InstrumentId } & MoodAudioDeps = {}) {
@@ -257,6 +269,7 @@ export class MoodAudioEngine {
     graph.airGain.gain.setValueAtTime(this.params.airGain, now);
     graph.wet.gain.setValueAtTime(this.params.reverbWet, now);
     this.applyBreathSync();
+    this.applyLayers(now);
 
     // 스케줄러 초기화
     this._playing = true;
@@ -269,19 +282,16 @@ export class MoodAudioEngine {
     this.currentBar = 0;
     this.step = 0;
     this.barNotes = [];
+    this.counterNotes = [];
     this.nextStepTime = now + 0.06;
 
-    if (this.timer !== null) clearInterval(this.timer);
-    this.timer = setInterval(() => this.tick(), SCHEDULER_INTERVAL_MS);
+    this.clock.start(() => this.tick(), SCHEDULER_INTERVAL_MS);
     this.tick();
 
     // 스케줄 직후에도 확인: 중간에 멈췄다면 재생 상태를 되돌린다.
     if (ctx.state !== 'running') {
       this._playing = false;
-      if (this.timer !== null) {
-        clearInterval(this.timer);
-        this.timer = null;
-      }
+      this.clock.stop();
       this.teardownGraph();
     }
   }
@@ -290,10 +300,7 @@ export class MoodAudioEngine {
   stop(): void {
     if (!this._playing) return;
     this._playing = false;
-    if (this.timer !== null) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
+    this.clock.stop();
     const ctx = this.ctx;
     const graph = this.graph;
     if (!ctx || !graph) {
@@ -393,15 +400,76 @@ export class MoodAudioEngine {
     this.instrument = id;
   }
 
+  /** 레이어(패드·멜로디·벨·드론·노이즈) 켬/끔. 0.15초 부드럽게 전환한다. */
+  setLayers(layers: Partial<LayerMix>): void {
+    this.layers = { ...this.layers, ...layers };
+    const ctx = this.ctx;
+    if (ctx) this.applyLayers(ctx.currentTime);
+  }
+
+  private layerGain(enabled: boolean): number {
+    return enabled ? 1 : 0;
+  }
+
+  private applyLayers(now: number): void {
+    const g = this.graph;
+    if (!g) return;
+    try {
+      g.padOut.gain.setTargetAtTime(this.layerGain(this.layers.pad), now, 0.08);
+      g.melodyBus.gain.setTargetAtTime(this.layerGain(this.layers.melody), now, 0.08);
+      g.bellBus.gain.setTargetAtTime(this.layerGain(this.layers.bell), now, 0.08);
+      g.droneBus.gain.setTargetAtTime(this.layerGain(this.layers.drone), now, 0.08);
+      g.noiseBus.gain.setTargetAtTime(this.layerGain(this.layers.noise), now, 0.08);
+    } catch {
+      // ignore
+    }
+  }
+
+  /** 스펙트럼 표시용 분석기(compressor 뒤). 재생 전에는 null. */
+  getAnalyser(): AnalyserNode | null {
+    const ctx = this.ctx;
+    const graph = this.graph;
+    if (!ctx || !graph) return null;
+    if (!this.analyser) {
+      try {
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.82;
+        graph.compressor.connect(analyser);
+        this.analyser = analyser;
+      } catch {
+        this.analyser = null;
+      }
+    }
+    return this.analyser;
+  }
+
+  /** 수면 타이머용: 마스터 볼륨을 seconds 동안 0까지 부드럽게 줄인다. */
+  fadeOut(seconds: number): void {
+    const ctx = this.ctx;
+    const graph = this.graph;
+    if (!ctx || !graph || !this._playing) return;
+    try {
+      const now = ctx.currentTime;
+      const dur = Math.max(0.5, Math.min(600, seconds));
+      const gain = graph.master.gain;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(Math.max(0.0001, gain.value), now);
+      gain.linearRampToValueAtTime(0.0001, now + dur);
+    } catch {
+      // ignore
+    }
+  }
+
   /** 호흡 가이드에 패드 게인을 맞춘다. 패턴을 바꾸면 파형·주기를 바로 갱신한다. */
-  setBreathSync(enabled: boolean, pattern?: BreathPatternId): void {
+  setBreathSync(enabled: boolean, pattern?: BreathPattern | BreathPatternId): void {
     this.breathSync = enabled;
-    if (pattern) this.breathPattern = pattern;
+    if (pattern) this.breathPattern = typeof pattern === 'string' ? getBreathPattern(pattern) : pattern;
     this.applyBreathSync();
   }
 
-  setBreathPattern(pattern: BreathPatternId): void {
-    this.breathPattern = pattern;
+  setBreathPattern(pattern: BreathPattern | BreathPatternId): void {
+    this.breathPattern = typeof pattern === 'string' ? getBreathPattern(pattern) : pattern;
     if (this.breathSync) this.applyBreathSync();
   }
 
@@ -481,8 +549,25 @@ export class MoodAudioEngine {
     padFilter.Q.value = 0.5;
     const padPost = ctx.createGain();
     padPost.gain.value = 0.85;
+    const padOut = ctx.createGain();
+    padOut.gain.value = this.layerGain(this.layers.pad);
     padFilter.connect(padPost);
-    padPost.connect(mix);
+    padPost.connect(padOut);
+    padOut.connect(mix);
+
+    // 레이어 버스(각 레이어를 개별로 끄고 켠다)
+    const melodyBus = ctx.createGain();
+    const bellBus = ctx.createGain();
+    const droneBus = ctx.createGain();
+    const noiseBus = ctx.createGain();
+    melodyBus.gain.value = this.layerGain(this.layers.melody);
+    bellBus.gain.value = this.layerGain(this.layers.bell);
+    droneBus.gain.value = this.layerGain(this.layers.drone);
+    noiseBus.gain.value = this.layerGain(this.layers.noise);
+    melodyBus.connect(mix);
+    bellBus.connect(mix);
+    droneBus.connect(mix);
+    noiseBus.connect(mix);
 
     const padLfo = ctx.createOscillator();
     padLfo.type = 'sine';
@@ -500,7 +585,7 @@ export class MoodAudioEngine {
     const droneGain = ctx.createGain();
     droneGain.gain.value = 0;
     droneOsc.connect(droneGain);
-    droneGain.connect(mix);
+    droneGain.connect(droneBus);
     droneOsc.start();
 
     // 노이즈 레이어(2초 루프 핑크 노이즈, 이음매 교차 혼합)
@@ -516,7 +601,7 @@ export class MoodAudioEngine {
     noiseGain.gain.value = 0;
     noiseFilter.connect(noiseLowpass);
     noiseLowpass.connect(noiseGain);
-    noiseGain.connect(mix);
+    noiseGain.connect(noiseBus);
 
     const noiseSource = ctx.createBufferSource();
     noiseSource.buffer = createPinkNoiseBuffer(ctx, 2, this.recipe.seed);
@@ -540,7 +625,7 @@ export class MoodAudioEngine {
     airGain.gain.value = 0;
     airFilter.connect(airLowpass);
     airLowpass.connect(airGain);
-    airGain.connect(mix);
+    airGain.connect(noiseBus);
 
     const airSource = ctx.createBufferSource();
     airSource.buffer = createPinkNoiseBuffer(ctx, 2, (this.recipe.seed ^ 0x5a5a) & 0xffff);
@@ -572,8 +657,13 @@ export class MoodAudioEngine {
       wet,
       padFilter,
       padPost,
+      padOut,
       padLfo,
       padLfoDepth,
+      melodyBus,
+      bellBus,
+      droneBus,
+      noiseBus,
       droneOsc,
       droneGain,
       noiseFilter,
@@ -595,6 +685,7 @@ export class MoodAudioEngine {
   private teardownGraph(): void {
     const graph = this.graph;
     this.graph = null;
+    this.analyser = null;
     if (!graph) return;
 
     for (const src of Array.from(graph.voices)) {
@@ -649,6 +740,11 @@ export class MoodAudioEngine {
     push(graph.airGain);
     push(graph.padFilter);
     push(graph.padPost);
+    push(graph.padOut);
+    push(graph.melodyBus);
+    push(graph.bellBus);
+    push(graph.droneBus);
+    push(graph.noiseBus);
     push(graph.breathOsc);
     push(graph.breathDepth);
     push(graph.mix);
@@ -712,9 +808,9 @@ export class MoodAudioEngine {
       g.airFilter.frequency.setTargetAtTime(p.airBandHz, now, SMOOTH_SEC);
       g.airFilter.Q.setTargetAtTime(p.airQ, now, SMOOTH_SEC);
       if (this._playing) {
-        g.droneGain.gain.setTargetAtTime(p.droneGain, now, SMOOTH_SEC);
-        g.noiseGain.gain.setTargetAtTime(p.noiseGain, now, SMOOTH_SEC);
-        g.airGain.gain.setTargetAtTime(p.airGain, now, SMOOTH_SEC);
+        g.droneGain.gain.setTargetAtTime(p.droneGain * this.layerGain(this.layers.drone), now, SMOOTH_SEC);
+        g.noiseGain.gain.setTargetAtTime(p.noiseGain * this.layerGain(this.layers.noise), now, SMOOTH_SEC);
+        g.airGain.gain.setTargetAtTime(p.airGain * this.layerGain(this.layers.noise), now, SMOOTH_SEC);
       }
     } catch {
       // ignore
@@ -725,7 +821,7 @@ export class MoodAudioEngine {
     const ctx = this.ctx;
     const g = this.graph;
     if (!ctx || !g) return;
-    const pattern = getBreathPattern(this.breathPattern);
+    const pattern = this.breathPattern;
     if (this.breathSync) {
       try {
         if (g.breathOsc) {
@@ -793,7 +889,12 @@ export class MoodAudioEngine {
       const when = Math.max(this.nextStepTime, now + 0.005);
       if (this.step === 0) this.beginBar(this.nextBar, when);
       for (const note of this.barNotes) {
-        if (note.step === this.step) this.playMelodyNote(when, note);
+        if (note.step === this.step) this.playMelodyNote(when, note, false);
+      }
+      if (this.layers.melody) {
+        for (const note of this.counterNotes) {
+          if (note.step === this.step) this.playMelodyNote(when, note, true);
+        }
       }
       this.nextStepTime += this.stepDur;
       this.step = (this.step + 1) % 16;
@@ -829,15 +930,19 @@ export class MoodAudioEngine {
       barIndex,
       notesPerBar(this.params.energy * 100),
     );
+    this.counterNotes = this.layers.melody
+      ? generateCounterLine(this.runtimeSeed, this.currentKey, barIndex)
+      : [];
 
-    this.schedulePad(when, seconds, barIndex);
-    this.scheduleHighBell(when, seconds, barIndex);
+    if (this.layers.pad) this.schedulePad(when, seconds, barIndex);
+    if (this.layers.bell) this.scheduleHighBell(when, seconds, barIndex);
 
     try {
       const factor = barNoiseFactor(this.runtimeSeed, barIndex);
+      const noiseLayer = this.layerGain(this.layers.noise);
       graph.droneOsc.frequency.setTargetAtTime(noteFreq(droneMidi(this.currentKey)), when, 0.3);
-      graph.noiseGain.gain.setTargetAtTime(this.params.noiseGain * factor, when, 0.25);
-      graph.airGain.gain.setTargetAtTime(this.params.airGain * factor, when, 0.25);
+      graph.noiseGain.gain.setTargetAtTime(this.params.noiseGain * factor * noiseLayer, when, 0.25);
+      graph.airGain.gain.setTargetAtTime(this.params.airGain * factor * noiseLayer, when, 0.25);
       graph.wet.gain.setTargetAtTime(this.params.reverbWet, when, 0.2);
       graph.padFilter.frequency.setTargetAtTime(this.params.cutoffHz, when, 0.2);
       graph.padLfo.frequency.setTargetAtTime(this.params.padLfoHz, when, 0.2);
@@ -941,7 +1046,7 @@ export class MoodAudioEngine {
     const graph = this.graph;
     if (!ctx || !graph) return;
     try {
-      const voice = createBellVoice(ctx, graph.mix, {
+      const voice = createBellVoice(ctx, graph.bellBus, {
         key: this.currentKey,
         bar: barIndex,
         seed: this.runtimeSeed,
@@ -955,22 +1060,25 @@ export class MoodAudioEngine {
     }
   }
 
-  private playMelodyNote(when: number, note: BarNote): void {
+  private playMelodyNote(when: number, note: BarNote, counter: boolean): void {
     const ctx = this.ctx;
     const graph = this.graph;
     if (!ctx || !graph) return;
 
-    const midi = melodyMidiFromDegree(this.currentKey, note.degree, this.params.melodyRegister);
+    const register = counter ? Math.max(0, this.params.melodyRegister - 12) : this.params.melodyRegister;
+    const midi = melodyMidiFromDegree(this.currentKey, note.degree, register);
     const freq = noteFreq(midi);
     const humanized = when + noteOffsetSec(this.runtimeSeed, this.currentBar, note.step);
     const at = Math.max(humanized, ctx.currentTime + 0.003);
-    const pan = ((note.degree + note.step) % 2 === 0 ? -1 : 1) * (0.1 + 0.08 * (note.step % 3));
+    const pan = counter
+      ? ((note.step / 8) % 2 === 0 ? 1 : -1) * 0.28
+      : ((note.degree + note.step) % 2 === 0 ? -1 : 1) * (0.1 + 0.08 * (note.step % 3));
 
     try {
-      const voices = createMelodyVoice(ctx, graph.mix, {
+      const voices = createMelodyVoice(ctx, graph.melodyBus, {
         instrument: this.currentInstrument,
         freq,
-        velocity: note.velocity,
+        velocity: counter ? note.velocity * 0.62 : note.velocity,
         when: at,
         pan,
       });

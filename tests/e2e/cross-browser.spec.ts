@@ -85,4 +85,42 @@ test.describe('크로스 브라우저 스모크', () => {
     await expect(page.locator('.about-view')).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+  test('저장·목록 삭제 실행취소, 레이어·장소 테마, 지도·여정 지연 화면', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`${BASE}?e2e=xb2#studio`);
+    const dismiss = page.locator('.onboarding-dismiss');
+    if (await dismiss.count()) await dismiss.click();
+    await page.locator('#save-btn').click();
+    await expect(page.locator('.toast').last()).toContainText('기분을 저장했어요');
+    await page.goto(`${BASE}?e2e=xb2#list`);
+    await expect(page.locator('.mood-tile')).toHaveCount(1);
+    await page.locator('.mood-tile [data-action="delete"]').click();
+    await page.locator('.modal-confirm .btn-danger').click();
+    await expect(page.locator('.empty-state')).toBeVisible();
+    await page.locator('.toast-action').last().click();
+    await expect(page.locator('.mood-tile')).toHaveCount(1);
+
+    await page.goto(`${BASE}?e2e=xb2#studio`);
+    await page.locator('.layer-summary').click();
+    await page.locator('#layer-drone').uncheck();
+    const settings = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('mood-synth:v1:settings') || '{}'),
+    );
+    expect(settings.layers.drone).toBe(false);
+
+    await page.goto(`${BASE}?e2e=xb2#settings`);
+    await page.locator('[data-theme="sea"]').click();
+    await page.goto(`${BASE}?e2e=xb2#studio`);
+    await expect(page.locator('#mood-scene')).toHaveAttribute('aria-label', /바다/);
+
+    await page.goto(`${BASE}?e2e=xb2#map`);
+    await expect(page.locator('.map-view')).toBeVisible();
+    await expect(page.locator('.map-point')).toHaveCount(1);
+    await page.goto(`${BASE}?e2e=xb2#journey`);
+    await expect(page.locator('.journey-view')).toBeVisible();
+    await expect(page.locator('.journey-add-saved')).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
 });

@@ -30,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Updates log check
+        run: npm run updates:check
+
       - name: Lint
         run: npm run lint
 
@@ -38,6 +41,9 @@ jobs:
 
       - name: Build (typecheck + Vite)
         run: npm run build
+
+      - name: Initial transfer budget
+        run: npm run budget
 
       - name: Install Korean fonts
         run: |

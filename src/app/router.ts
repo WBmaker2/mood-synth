@@ -1,11 +1,26 @@
+import { decodeJourney, type JourneyPayload } from '../domain/journey';
+import { decodeRelay, type RelayPayload } from '../domain/relay';
 import { decodeShare, encodeShare } from '../domain/share';
 import type { MoodRecipe } from '../domain/types';
 
 export type NamedView =
-  'studio' | 'list' | 'calendar' | 'received' | 'teacher' | 'classroom' | 'radio' | 'about' | 'settings';
+  | 'studio'
+  | 'list'
+  | 'calendar'
+  | 'received'
+  | 'teacher'
+  | 'classroom'
+  | 'radio'
+  | 'about'
+  | 'settings'
+  | 'map'
+  | 'journey'
+  | 'relay';
 
 export type Route =
-  | { view: NamedView }
+  | { view: Exclude<NamedView, 'journey' | 'relay'> }
+  | { view: 'journey'; payload?: JourneyPayload }
+  | { view: 'relay'; payload?: RelayPayload }
   | { view: 'share'; recipe: MoodRecipe; code: string }
   | { view: 'studio'; invalidShare: true };
 
@@ -19,6 +34,9 @@ const NAMED_VIEWS: readonly NamedView[] = [
   'radio',
   'about',
   'settings',
+  'map',
+  'journey',
+  'relay',
 ];
 
 export function routeHash(view: NamedView): string {
@@ -38,8 +56,23 @@ export function parseRoute(hash: string): Route {
     return { view: 'studio', invalidShare: true };
   }
 
+  if (body.startsWith('r=')) {
+    const payload = decodeRelay(raw);
+    if (payload) return { view: 'relay', payload };
+    return { view: 'studio', invalidShare: true };
+  }
+
+  if (body.startsWith('j=')) {
+    const payload = decodeJourney(raw);
+    if (payload) return { view: 'journey', payload };
+    return { view: 'studio', invalidShare: true };
+  }
+
+  if (body === 'journey') return { view: 'journey' };
+  if (body === 'relay') return { view: 'relay' };
+
   if ((NAMED_VIEWS as readonly string[]).includes(body)) {
-    return { view: body as NamedView };
+    return { view: body as Exclude<NamedView, 'journey' | 'relay'> };
   }
 
   return { view: 'studio' };

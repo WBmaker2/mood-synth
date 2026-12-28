@@ -48,12 +48,14 @@ export function instrumentHint(id: InstrumentId): string {
 export function breathPatternShort(id: BreathPatternId): string {
   if (id === 'box') return t('breath.pBoxShort');
   if (id === 'long-exhale') return t('breath.pLongShort');
+  if (id === 'custom') return t('breath.pCustomShort');
   return t('breath.p46Short');
 }
 
 export function breathPatternLabel(id: BreathPatternId): string {
   if (id === 'box') return t('breath.pBox');
   if (id === 'long-exhale') return t('breath.pLong');
+  if (id === 'custom') return t('breath.pCustom');
   return t('breath.p46');
 }
 

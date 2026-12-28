@@ -1,6 +1,7 @@
 import type { AppStore } from '../app/store';
 import type { AxisKey, MoodRecipe } from '../domain/types';
 import { axisHigh, axisLabel, axisLow, describeAxisText } from '../i18n/labels';
+import { t } from '../i18n';
 import { el } from './dom';
 
 export type AxisValues = Record<AxisKey, number>;
@@ -21,14 +22,16 @@ export interface SlidersHandle {
 }
 
 /**
- * 네이티브 `<input type="range">` 슬라이더 4개.
+ * 네이티브 `<input type="range">` 슬라이더 4개 + 숫자 직접 입력 칸.
  * 키보드(화살표·PageUp/Down·Home/End)와 스크린리더를 그대로 지원한다.
+ * 드래그 중에는 상태만 즉시 반영하고 저장은 디바운스하며, change·포인터 해제 때 flush한다.
  */
 export function createSliders(store: AppStore): SlidersHandle {
   const root = el('div', { class: 'sliders' });
   const entries: Array<{
     axis: AxisKey;
     input: HTMLInputElement;
+    numberInput: HTMLInputElement;
     output: HTMLElement;
     row: HTMLElement;
   }> = [];
@@ -49,7 +52,10 @@ export function createSliders(store: AppStore): SlidersHandle {
       },
       on: {
         input: () => {
-          store.setAxis(axisKey, Number(input.value));
+          store.setAxisLive(axisKey, Number(input.value));
+        },
+        change: () => {
+          store.flushPersist();
         },
       },
     });
@@ -59,6 +65,36 @@ export function createSliders(store: AppStore): SlidersHandle {
       attrs: { for: id, 'aria-hidden': 'true' },
       text: String(initial),
     });
+    const numberInput = el('input', {
+      class: 'slider-number',
+      attrs: {
+        type: 'number',
+        id: `${id}-num`,
+        min: 0,
+        max: 100,
+        step: 1,
+        value: initial,
+        inputmode: 'numeric',
+        'aria-label': t('studio.numberInput', { axis: axisLabel(axisKey) }),
+      },
+    });
+    const commitNumber = (): void => {
+      const parsed = Number(numberInput.value);
+      if (!Number.isFinite(parsed)) {
+        numberInput.value = String(store.state.recipe[axisKey]);
+        return;
+      }
+      store.setAxes({ [axisKey]: parsed });
+      store.flushPersist();
+    };
+    numberInput.addEventListener('change', commitNumber);
+    numberInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        commitNumber();
+        numberInput.select();
+      }
+    });
     const row = el(
       'div',
       { class: 'slider-row', dataset: { axis: axisKey } },
@@ -66,7 +102,7 @@ export function createSliders(store: AppStore): SlidersHandle {
         'div',
         { class: 'slider-head' },
         el('label', { class: 'slider-label', attrs: { for: id }, text: axisLabel(axisKey) }),
-        output,
+        el('div', { class: 'slider-head-right' }, output, numberInput),
       ),
       el(
         'div',
@@ -84,15 +120,21 @@ export function createSliders(store: AppStore): SlidersHandle {
         }),
       ),
     );
+    input.addEventListener('pointerup', () => store.flushPersist());
+    input.addEventListener('touchend', () => store.flushPersist());
     root.appendChild(row);
-    entries.push({ axis: axisKey, input, output, row });
+    entries.push({ axis: axisKey, input, numberInput, output, row });
   }
 
   const sync = (recipe: MoodRecipe): void => {
     for (const entry of entries) {
       const value = recipe[entry.axis];
       if (entry.input.value !== String(value)) entry.input.value = String(value);
+      if (document.activeElement !== entry.numberInput && entry.numberInput.value !== String(value)) {
+        entry.numberInput.value = String(value);
+      }
       entry.input.setAttribute('aria-valuetext', describeAxisText(entry.axis, value));
+      entry.numberInput.setAttribute('aria-valuetext', describeAxisText(entry.axis, value));
       entry.input.style.setProperty('--val', `${value}%`);
       entry.row.style.setProperty('--val', `${value}%`);
       entry.output.textContent = String(value);

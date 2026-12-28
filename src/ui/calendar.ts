@@ -52,6 +52,26 @@ export function renderCalendarView(root: HTMLElement, ctx: ViewContext): () => v
     attrs: { type: 'button' },
     text: t('calendar.today'),
   });
+  const printBtn = el(
+    'button',
+    { class: 'btn btn-ghost btn-small', attrs: { type: 'button', id: 'calendar-print-btn' } },
+    iconSpan('print', 16),
+    el('span', { text: t('calendar.print') }),
+  );
+  printBtn.addEventListener('click', () => {
+    document.body.classList.add('printing-calendar');
+    const cleanup = (): void => {
+      document.body.classList.remove('printing-calendar');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    try {
+      window.print();
+    } catch {
+      // ignore
+    }
+    window.setTimeout(cleanup, 1500);
+  });
   const grid = el('div', {
     class: 'cal-grid',
     attrs: { role: 'group', 'aria-label': t('calendar.groupLabel') },
@@ -91,13 +111,25 @@ export function renderCalendarView(root: HTMLElement, ctx: ViewContext): () => v
           iconSpan('heart', 16),
           el('span', { text: t('list.subReceived') }),
         ),
+        el(
+          'a',
+          { class: 'subnav-link', attrs: { href: '#map' } },
+          iconSpan('sparkle', 16),
+          el('span', { text: t('map.title') }),
+        ),
+        el(
+          'a',
+          { class: 'subnav-link', attrs: { href: '#journey' } },
+          iconSpan('radio', 16),
+          el('span', { text: t('journey.title') }),
+        ),
       ),
     ),
     el('p', { class: 'view-lead', text: t('calendar.lead') }),
     el(
       'section',
       { class: 'panel cal-panel', attrs: { 'aria-label': t('calendar.panelLabel') } },
-      el('div', { class: 'cal-toolbar' }, prevBtn, monthLabel, nextBtn, todayBtn),
+      el('div', { class: 'cal-toolbar' }, prevBtn, monthLabel, nextBtn, todayBtn, printBtn),
       el(
         'div',
         { class: 'cal-weekdays', attrs: { 'aria-hidden': 'true' } },
@@ -344,6 +376,15 @@ export function renderCalendarView(root: HTMLElement, ctx: ViewContext): () => v
       selectedKey = key;
       renderAll();
       grid.querySelector<HTMLElement>(`[data-date="${key}"]`)?.focus();
+    },
+    { signal },
+  );
+
+  window.addEventListener(
+    'mood-synth:media-play',
+    () => {
+      const entry = selectedKey ? dayMap.get(selectedKey) : undefined;
+      if (entry) void togglePreview(entry.latest);
     },
     { signal },
   );

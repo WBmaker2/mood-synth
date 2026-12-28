@@ -66,6 +66,7 @@ export function createInitialState(opts: StoreOptions = {}): AppState {
 export class AppStore {
   private readonly storage?: Storage | null;
   private listeners = new Set<Listener>();
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
   state: AppState;
 
   constructor(opts: StoreOptions = {}) {
@@ -102,8 +103,14 @@ export class AppStore {
 
   /** 여러 축을 한 번에 바꾼다(프리셋 애니메이션·슬라이더 공용). 자동 이름이면 이름도 다시 계산. */
   setAxes(patch: Partial<Record<AxisKey, number>>): void {
+    const recipe = this.mergeAxes(patch);
+    const name = this.state.nameLocked ? this.state.name : moodName(recipe, getLocale());
+    this.commit({ recipe, name }, 'current');
+  }
+
+  private mergeAxes(patch: Partial<Record<AxisKey, number>>): MoodRecipe {
     const prev = this.state.recipe;
-    const recipe: MoodRecipe = {
+    return {
       ...prev,
       energy: patch.energy !== undefined ? clampAxis(patch.energy, prev.energy) : prev.energy,
       temperature:
@@ -112,12 +119,46 @@ export class AppStore {
         patch.brightness !== undefined ? clampAxis(patch.brightness, prev.brightness) : prev.brightness,
       weight: patch.weight !== undefined ? clampAxis(patch.weight, prev.weight) : prev.weight,
     };
+  }
+
+  /**
+   * 슬라이더 드래그용: 상태·화면·소리는 즉시 바뀌고 localStorage 저장만 150ms 뒤에 모아 쓴다.
+   * change·pointerup·pagehide에서 flushPersist()를 부른다.
+   */
+  setAxesLive(patch: Partial<Record<AxisKey, number>>): void {
+    const recipe = this.mergeAxes(patch);
     const name = this.state.nameLocked ? this.state.name : moodName(recipe, getLocale());
-    this.commit({ recipe, name }, 'current');
+    this.commit({ recipe, name }, 'none');
+    this.schedulePersist();
+  }
+
+  /** 디바운스된 현재 상태 저장을 즉시 기록한다. */
+  flushPersist(): void {
+    if (this.persistTimer === null) return;
+    clearTimeout(this.persistTimer);
+    this.persistTimer = null;
+    this.persistCurrent();
+  }
+
+  private schedulePersist(): void {
+    if (this.persistTimer !== null) clearTimeout(this.persistTimer);
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      this.persistCurrent();
+    }, 150);
+  }
+
+  private persistCurrent(): void {
+    const s = this.state;
+    writeCurrent({ ...s.recipe, name: s.name, note: s.note, nameLocked: s.nameLocked }, this.storage);
   }
 
   setAxis(axis: AxisKey, value: number): void {
     this.setAxes({ [axis]: value });
+  }
+
+  setAxisLive(axis: AxisKey, value: number): void {
+    this.setAxesLive({ [axis]: value });
   }
 
   applyPreset(id: PresetId): void {
@@ -224,6 +265,10 @@ export class AppStore {
 
   /** 전체 삭제 뒤 저장소에서 처음 상태를 다시 읽는다. */
   reloadFromStorage(): void {
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
     const opts: StoreOptions = {
       storage: this.storage,
       systemReducedMotion: this.state.systemReducedMotion,

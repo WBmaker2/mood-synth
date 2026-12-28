@@ -3,7 +3,8 @@ import type { AxisKey, MoodRecipe, Preset, PresetId, SavedMood } from './types';
 
 export const MAX_SAVED = 30;
 export const MAX_NAME = 20;
-export const MAX_NOTE = 40;
+export const MAX_NOTE = 200;
+export const MAX_USER_PRESETS = 8;
 
 export interface AxisDef {
   key: AxisKey;

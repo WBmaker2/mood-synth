@@ -99,7 +99,7 @@ describe('저장소: saved', () => {
     expect(list[0]!.id).toBe('ok');
     expect(list[0]!.recipe).toEqual({ energy: 100, temperature: 0, brightness: 50, weight: 50, seed: 65535 });
     expect(list[0]!.name).toBe(moodName(list[0]!.recipe));
-    expect(Array.from(list[0]!.note)).toHaveLength(40);
+    expect(Array.from(list[0]!.note)).toHaveLength(80);
   });
 
   it('30개를 넘겨 저장하면 30개로 자른다', () => {
@@ -129,7 +129,7 @@ describe('저장소: saved', () => {
 });
 
 describe('저장소: settings', () => {
-  it('기본 설정은 설계 문서와 같다', () => {
+  it('기본 설정은 설계 문서와 v2.0 확장 값을 포함한다', () => {
     expect(DEFAULT_SETTINGS).toEqual({
       volume: 60,
       pauseWhenHidden: true,
@@ -139,6 +139,10 @@ describe('저장소: settings', () => {
       soundOnByDefault: false,
       instrument: 'musicbox',
       language: 'ko',
+      cardTemplate: 'classic',
+      cardQr: true,
+      sceneTheme: 'hill',
+      layers: { pad: true, melody: true, bell: true, drone: true, noise: true },
     });
   });
 

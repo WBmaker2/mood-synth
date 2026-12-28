@@ -1,23 +1,39 @@
 import type { ViewContext } from '../app/context';
-import type { InstrumentId, Quality, Settings } from '../domain/types';
-import { getLocale, isLocale, LOCALE_OPTIONS, t } from '../i18n';
+import type { CardTemplate, InstrumentId, Quality, SceneTheme, Settings } from '../domain/types';
+import { getLocale, isLocale, LOCALE_OPTIONS, t, type MessageKey } from '../i18n';
 import { instrumentHint, instrumentLabel } from '../i18n/labels';
-import { backupFilename, createBackup, mergeReceived, mergeSaved, parseBackup } from '../storage/backup';
+import {
+  backupFilename,
+  createBackup,
+  mergePresets,
+  mergeReceived,
+  mergeSaved,
+  parseBackup,
+} from '../storage/backup';
 import {
   clearAll,
   clearSaved,
+  readLastBackup,
   readReceived,
   readSaved,
   readSettings,
+  readUserPresets,
+  writeLastBackup,
   writeReceived,
   writeSaved,
   writeSettings,
+  writeUserPresets,
 } from '../storage/local';
 import { downloadBlob } from '../export/download';
+import { themeLabel } from '../visual/palette';
 import { el, iconSpan, toast } from './dom';
 import { confirmDialog } from './modal';
 
+declare const __APP_VERSION__: string;
+
 const INSTRUMENT_IDS: readonly InstrumentId[] = ['pad', 'musicbox', 'epiano'];
+const THEME_IDS: readonly SceneTheme[] = ['hill', 'sea', 'forest', 'city'];
+const TEMPLATE_IDS: readonly CardTemplate[] = ['classic', 'minimal', 'diary'];
 
 /** 설정 화면: 소리·화면·데이터(백업/삭제)·도움말. 모든 변경은 즉시 저장되고 엔진에 반영된다. */
 export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => void {
@@ -122,6 +138,44 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
     { signal },
   );
 
+  const lookLang = getLocale();
+  const themeButtons = new Map<SceneTheme, HTMLButtonElement>();
+  for (const theme of THEME_IDS) {
+    const btn = el('button', {
+      class: 'seg-btn',
+      attrs: { type: 'button', 'aria-pressed': 'false', 'data-theme': theme },
+      text: themeLabel(theme, lookLang),
+    });
+    btn.addEventListener('click', () => store.updateSettings({ sceneTheme: theme }), { signal });
+    themeButtons.set(theme, btn);
+  }
+  const templateKeys: Record<CardTemplate, MessageKey> = {
+    classic: 'card.templateClassic',
+    minimal: 'card.templateMinimal',
+    diary: 'card.templateDiary',
+  };
+  const templateSelect = el(
+    'select',
+    { class: 'text-input settings-select', attrs: { id: 'settings-card-template' } },
+    TEMPLATE_IDS.map((id) => el('option', { attrs: { value: id }, text: t(templateKeys[id]) })),
+  );
+  templateSelect.addEventListener(
+    'change',
+    () => {
+      const value = templateSelect.value as CardTemplate;
+      store.updateSettings({ cardTemplate: TEMPLATE_IDS.includes(value) ? value : 'classic' });
+    },
+    { signal },
+  );
+  const cardQrInput = el('input', { attrs: { id: 'settings-card-qr', type: 'checkbox' } });
+  cardQrInput.addEventListener(
+    'change',
+    () => {
+      store.updateSettings({ cardQr: cardQrInput.checked });
+    },
+    { signal },
+  );
+
   // ── 언어 ──
   const languageSelect = el(
     'select',
@@ -179,18 +233,38 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
     iconSpan('trash', 16),
     el('span', { text: t('settings.clearAll') }),
   );
+  const backupInfoEl = el('p', { class: 'field-hint backup-info', attrs: { id: 'last-backup-info' } });
+  const backupReminderEl = el('p', { class: 'field-hint backup-reminder', attrs: { hidden: true } });
+  const diagBtn = el(
+    'button',
+    { class: 'btn btn-ghost', attrs: { type: 'button', id: 'settings-diagnostics' } },
+    iconSpan('copy', 16),
+    el('span', { text: t('diagnostics.copy') }),
+  );
+  diagBtn.addEventListener(
+    'click',
+    () => {
+      void window.__moodSynth?.copyDiagnostics?.();
+    },
+    { signal },
+  );
+  const versionEl = el('p', { class: 'field-hint settings-version', attrs: { id: 'settings-version' } });
 
   exportBtn.addEventListener(
     'click',
     () => {
       try {
+        const now = Date.now();
         const backup = createBackup({
           saved: readSaved(),
           received: readReceived(),
+          presets: readUserPresets(),
           settings: readSettings(),
         });
         const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
         downloadBlob(blob, backupFilename(new Date()));
+        writeLastBackup(now);
+        syncControls();
         toast(t('backup.exported'));
       } catch {
         toast(t('backup.readError'));
@@ -231,8 +305,10 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
         if (!ok) return;
         const mergedSaved = mergeSaved(readSaved(), parsed.saved);
         const mergedReceived = mergeReceived(readReceived(), parsed.received);
+        const mergedPresets = mergePresets(readUserPresets(), parsed.presets ?? []);
         writeSaved(mergedSaved.list);
         writeReceived(mergedReceived.list);
+        writeUserPresets(mergedPresets.list);
         writeSettings(parsed.settings);
         store.reloadFromStorage();
         const newLocale = parsed.settings.language;
@@ -461,6 +537,42 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
         el(
           'div',
           { class: 'setting' },
+          el('p', { class: 'setting-title', text: t('settings.sceneTheme') }),
+          el('p', { class: 'field-hint', text: t('settings.sceneThemeHint') }),
+          el(
+            'div',
+            {
+              class: 'segmented segmented-4',
+              attrs: { role: 'group', 'aria-label': t('settings.sceneTheme') },
+            },
+            THEME_IDS.map((theme) => themeButtons.get(theme)!),
+          ),
+        ),
+        el(
+          'div',
+          { class: 'setting' },
+          el('label', {
+            class: 'setting-title',
+            attrs: { for: 'settings-card-template' },
+            text: t('settings.cardTemplate'),
+          }),
+          el('p', { class: 'field-hint', text: t('settings.cardTemplateHint') }),
+          templateSelect,
+          el(
+            'label',
+            { class: 'switch-row', attrs: { for: 'settings-card-qr' } },
+            cardQrInput,
+            el(
+              'span',
+              { class: 'switch-text' },
+              el('span', { class: 'switch-title', text: t('card.qrToggle') }),
+              el('span', { class: 'switch-hint', text: t('card.qrToggleHint') }),
+            ),
+          ),
+        ),
+        el(
+          'div',
+          { class: 'setting' },
           el(
             'label',
             { class: 'switch-row', attrs: { for: 'settings-card-date' } },
@@ -491,6 +603,8 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
         el('h2', { class: 'settings-title', attrs: { id: 'set-data-title' }, text: t('settings.data') }),
         el('p', { class: 'field-hint', text: t('settings.dataHint') }),
         el('p', { class: 'field-hint', text: t('settings.backupHint') }),
+        backupInfoEl,
+        backupReminderEl,
         el('div', { class: 'settings-buttons' }, exportBtn, importBtn),
         fileInput,
         el('div', { class: 'settings-buttons' }, clearSavedBtn, clearReceivedBtn, clearAllBtn),
@@ -540,11 +654,25 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
           ),
           el(
             'a',
+            { class: 'btn btn-soft', attrs: { href: '#map' } },
+            iconSpan('sparkle', 16),
+            el('span', { text: t('settings.map') }),
+          ),
+          el(
+            'a',
+            { class: 'btn btn-soft', attrs: { href: '#journey' } },
+            iconSpan('sparkle', 16),
+            el('span', { text: t('settings.journey') }),
+          ),
+          el(
+            'a',
             { class: 'btn btn-soft', attrs: { href: '#about' } },
             iconSpan('lock', 16),
             el('span', { text: t('settings.about') }),
           ),
         ),
+        el('div', { class: 'settings-buttons' }, diagBtn),
+        versionEl,
         el('p', { class: 'field-hint disclaimer-note', text: t('settings.disclaimerNote') }),
       ),
     ),
@@ -563,16 +691,34 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
     dateInput.checked = s.showDateOnCard;
     for (const [id, input] of instrumentInputs) input.checked = s.instrument === id;
     for (const [q, btn] of qualityButtons) btn.setAttribute('aria-pressed', String(s.quality === q));
+    for (const [theme, btn] of themeButtons) btn.setAttribute('aria-pressed', String(s.sceneTheme === theme));
+    templateSelect.value = s.cardTemplate;
+    cardQrInput.checked = s.cardQr;
     languageSelect.value = s.language;
 
     reducedHint.textContent = store.state.systemReducedMotion ? t('settings.systemReduced') : '';
 
+    const savedCount = readSaved().length;
+    const receivedCount = readReceived().length;
     clearSavedBtn.querySelector('span:last-child')!.textContent = t('settings.clearSaved', {
-      count: readSaved().length,
+      count: savedCount,
     });
     clearReceivedBtn.querySelector('span:last-child')!.textContent = t('settings.clearReceived', {
-      count: readReceived().length,
+      count: receivedCount,
     });
+
+    const lastBackup = readLastBackup();
+    if (lastBackup) {
+      const days = Math.max(0, Math.floor((Date.now() - lastBackup) / 86400000));
+      backupInfoEl.textContent = t('backup.lastAt', { days });
+      backupReminderEl.hidden = days < 14 || savedCount < 3;
+      if (!backupReminderEl.hidden) backupReminderEl.textContent = t('backup.reminder');
+    } else {
+      backupInfoEl.textContent = t('backup.never');
+      backupReminderEl.hidden = savedCount < 3;
+      if (!backupReminderEl.hidden) backupReminderEl.textContent = t('backup.reminder');
+    }
+    versionEl.textContent = t('settings.version', { version: __APP_VERSION__ });
   };
 
   const unsubscribe = store.subscribe(() => syncControls());

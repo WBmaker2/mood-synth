@@ -1,22 +1,13 @@
 import type { ViewContext } from '../app/context';
-import {
-  ACTIVITY_STEPS,
-  CURRICULUM_LINKS,
-  CURRICULUM_SOURCE,
-  LESSON_PLAN,
-  OBSERVATION_RUBRIC,
-  TEACHER_AXIS_ROWS,
-  TEACHER_QUESTIONS,
-  WORKSHEET_PROMPTS,
-} from '../content/teacher';
+import { getTeacherContent, TEACHER_AXIS_ROWS, TEACHER_QUESTIONS } from '../content/teacher';
 import { getLocale, t } from '../i18n';
 import { el, iconSpan, toast } from './dom';
 
 /** 단위 테스트·다른 모듈 호환용 재수출. */
 export { TEACHER_AXIS_ROWS, TEACHER_QUESTIONS };
 
-type PrintScope = 'card' | 'lesson' | 'all';
-const PRINT_SCOPE_CLASSES = ['print-card', 'print-lesson', 'print-all'];
+type PrintScope = 'card' | 'lesson' | 'diary' | 'all';
+const PRINT_SCOPE_CLASSES = ['print-card', 'print-lesson', 'print-diary', 'print-all'];
 
 function sheetHeader(kicker: string, title: string, lead: string): HTMLElement {
   return el(
@@ -29,17 +20,24 @@ function sheetHeader(kicker: string, title: string, lead: string): HTMLElement {
 }
 
 /**
- * 교사 자료: 활동 카드(1p) + 40분 수업안 + 모둠 활동지·관찰 루브릭.
- * 인쇄 범위(활동 카드 / 수업안·활동지 / 전체)를 골라 A4로 인쇄하거나 PDF로 저장한다.
+ * 교사 자료(ko/en/ja): 활동 카드 + 40분 수업안 + 모둠 활동지·관찰 루브릭 +
+ * 교과 확장 활동지(과학·국어·영어) + 기분 일기 워크시트.
+ * 인쇄 범위(활동 카드 / 수업안·활동지 / 기분 일기 / 전체)를 골라 A4로 인쇄하거나 PDF로 저장한다.
  */
 export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => void {
   const locale = getLocale();
+  const c = getTeacherContent(locale);
 
-  // ── 인쇄 범위 ──
   const printWithScope = (scope: PrintScope): void => {
     document.body.classList.remove(...PRINT_SCOPE_CLASSES);
     document.body.classList.add(
-      scope === 'card' ? 'print-card' : scope === 'lesson' ? 'print-lesson' : 'print-all',
+      scope === 'card'
+        ? 'print-card'
+        : scope === 'lesson'
+          ? 'print-lesson'
+          : scope === 'diary'
+            ? 'print-diary'
+            : 'print-all',
     );
     const cleanup = (): void => {
       document.body.classList.remove(...PRINT_SCOPE_CLASSES);
@@ -66,6 +64,12 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
     iconSpan('print', 17),
     el('span', { text: t('teacher.printLesson') }),
   );
+  const printDiaryBtn = el(
+    'button',
+    { class: 'btn btn-ghost no-print', attrs: { type: 'button', id: 'teacher-print-diary' } },
+    iconSpan('print', 17),
+    el('span', { text: t('teacher.printDiary') }),
+  );
   const printAllBtn = el(
     'button',
     { class: 'btn btn-primary no-print', attrs: { type: 'button', id: 'teacher-print-all' } },
@@ -74,6 +78,7 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
   );
   printCardBtn.addEventListener('click', () => printWithScope('card'));
   printLessonBtn.addEventListener('click', () => printWithScope('lesson'));
+  printDiaryBtn.addEventListener('click', () => printWithScope('diary'));
   printAllBtn.addEventListener('click', () => printWithScope('all'));
 
   // ── 1) 활동 카드 ──
@@ -86,16 +91,16 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
       el(
         'tr',
         null,
-        el('th', { attrs: { scope: 'col' }, text: '축' }),
-        el('th', { attrs: { scope: 'col' }, text: '낮음 ↔ 높음' }),
-        el('th', { attrs: { scope: 'col' }, text: '소리에서' }),
-        el('th', { attrs: { scope: 'col' }, text: '화면에서' }),
+        el('th', { attrs: { scope: 'col' }, text: c.axisRows.length ? t('teacher.axisCol') : '' }),
+        el('th', { attrs: { scope: 'col' }, text: t('teacher.rangeCol') }),
+        el('th', { attrs: { scope: 'col' }, text: t('teacher.soundCol') }),
+        el('th', { attrs: { scope: 'col' }, text: t('teacher.visualCol') }),
       ),
     ),
     el(
       'tbody',
       null,
-      TEACHER_AXIS_ROWS.map((row) =>
+      c.axisRows.map((row) =>
         el(
           'tr',
           null,
@@ -117,15 +122,15 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
       el(
         'tr',
         null,
-        el('th', { attrs: { scope: 'col' }, text: '교과' }),
-        el('th', { attrs: { scope: 'col' }, text: '성취기준' }),
-        el('th', { attrs: { scope: 'col' }, text: '활동 예시' }),
+        el('th', { attrs: { scope: 'col' }, text: t('teacher.subjectCol') }),
+        el('th', { attrs: { scope: 'col' }, text: t('teacher.standardCol') }),
+        el('th', { attrs: { scope: 'col' }, text: t('teacher.activityCol') }),
       ),
     ),
     el(
       'tbody',
       null,
-      CURRICULUM_LINKS.map((link) =>
+      c.curriculumLinks.map((link) =>
         el(
           'tr',
           null,
@@ -139,77 +144,63 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
 
   const cardSheet = el(
     'article',
-    { class: 'teacher-sheet sheet-card', attrs: { 'aria-label': '무드 신스 교실 활동 카드' } },
-    sheetHeader(
-      'Mood Synth · 음악 × 미술 × 감정 표현',
-      '무드 신스 교실 활동 카드',
-      '슬라이더 네 개로 오늘의 기분을 소리와 하늘로 표현해 보세요. 정답도 점수도 없고, 각자 느낀 것을 나누는 것이 목표예요.',
-    ),
-    el('section', { class: 'teacher-section' }, el('h3', { text: '네 가지 축' }), axisTable),
+    { class: 'teacher-sheet sheet-card', attrs: { 'aria-label': c.card.title } },
+    sheetHeader(c.card.kicker, c.card.title, c.card.lead),
+    el('section', { class: 'teacher-section' }, el('h3', { text: c.card.axesTitle }), axisTable),
     el(
       'section',
       { class: 'teacher-section' },
-      el('h3', { text: '활동 순서 (20~30분)' }),
+      el('h3', { text: c.card.stepsTitle }),
       el(
         'ol',
         { class: 'teacher-steps' },
-        ACTIVITY_STEPS.map((step) => el('li', { text: step })),
+        c.activitySteps.map((step) => el('li', { text: step })),
       ),
     ),
     el(
       'section',
       { class: 'teacher-section' },
-      el('h3', { text: '이야기해 볼 질문' }),
+      el('h3', { text: c.card.questionsTitle }),
       el(
         'ol',
         { class: 'teacher-questions' },
-        TEACHER_QUESTIONS.map((q) => el('li', { text: q })),
+        c.questions.map((q) => el('li', { text: q })),
       ),
     ),
     el(
       'section',
       { class: 'teacher-section' },
-      el('h3', { text: '2022 개정 교육과정 성취기준 연계' }),
+      el('h3', { text: c.card.curriculumTitle }),
       curriculumTable,
-      el('p', { class: 'teacher-fine', text: CURRICULUM_SOURCE }),
+      el('p', { class: 'teacher-fine', text: c.curriculumSource }),
     ),
     el(
       'footer',
       { class: 'teacher-foot' },
-      el('p', {
-        text: '함께 쓰는 방법 · 친구의 기분은 공유 코드(#m=…)나 QR, 카드 PNG로 나눌 수 있어요. 링크에는 메모가 담기지 않아요.',
-      }),
-      el('p', {
-        text: '무드 신스는 재미와 표현을 위한 기분 놀이이며 의학적 진단이나 치료가 아니에요. · 계정·서버 없이 브라우저에서만 동작해요.',
-      }),
+      el('p', { text: c.card.footer1 }),
+      el('p', { text: c.card.footer2 }),
     ),
   );
 
   // ── 2) 40분 수업안 ──
   const lessonSheet = el(
     'article',
-    { class: 'teacher-sheet sheet-lesson', attrs: { 'aria-label': '무드 신스 40분 수업안' } },
-    sheetHeader(
-      'Mood Synth · 수업안',
-      '무드 신스 40분 수업안',
-      '음악·미술·도덕을 잇는 기분 표현 수업입니다. 프로젝터에 수업 모드(#classroom)를 띄워 두면 진행이 쉬워요.',
-    ),
+    { class: 'teacher-sheet sheet-lesson', attrs: { 'aria-label': c.lesson.title } },
+    sheetHeader(c.lesson.kicker, c.lesson.title, c.lesson.lead),
     el(
       'section',
       { class: 'teacher-section' },
-      el('h3', { text: '수업 목표' }),
+      el('h3', { text: c.lesson.goalsTitle }),
       el(
         'ul',
         { class: 'teacher-list' },
-        el('li', { text: '네 가지 축(에너지·온도·밝기·무게)이 소리와 화면의 어떤 요소로 바뀌는지 안다.' }),
-        el('li', { text: '자신의 기분을 소리·색·이름으로 표현하고 그 까닭을 말한다.' }),
-        el('li', { text: '친구의 기분 표현을 존중하며 듣고 공감·배려의 말로 응답한다.' }),
+        c.lesson.goals.map((goal) => el('li', { text: goal })),
       ),
     ),
     el(
       'section',
       { class: 'teacher-section' },
-      el('h3', { text: '수업 흐름' }),
+      el('h3', { text: c.lesson.flowTitle }),
       el(
         'table',
         { class: 'teacher-table' },
@@ -219,15 +210,13 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
           el(
             'tr',
             null,
-            el('th', { attrs: { scope: 'col' }, text: '시간' }),
-            el('th', { attrs: { scope: 'col' }, text: '단계' }),
-            el('th', { attrs: { scope: 'col' }, text: '활동 내용' }),
+            c.lesson.flowCols.map((col) => el('th', { attrs: { scope: 'col' }, text: col })),
           ),
         ),
         el(
           'tbody',
           null,
-          LESSON_PLAN.map((step) =>
+          c.lessonPlan.map((step) =>
             el(
               'tr',
               null,
@@ -245,27 +234,21 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
       el(
         'div',
         null,
-        el('h3', { text: '준비물' }),
+        el('h3', { text: c.lesson.prepTitle }),
         el(
           'ul',
           { class: 'teacher-list' },
-          el('li', { text: '인터넷이 되는 교실 컴퓨터·프로젝터(첫 방문 뒤에는 오프라인에서도 동작)' }),
-          el('li', { text: '학생용 기기(태블릿·노트북·휴대폰) 또는 모둠별 기기 1대' }),
-          el('li', { text: '모둠 활동지, 필기도구' }),
+          c.lesson.prep.map((item) => el('li', { text: item })),
         ),
       ),
       el(
         'div',
         null,
-        el('h3', { text: '운영 유의점' }),
+        el('h3', { text: c.lesson.notesTitle }),
         el(
           'ul',
           { class: 'teacher-list' },
-          el('li', { text: '소리는 ‘기분 듣기’를 눌러야만 나요. 수업 전 기기 볼륨을 낮게 맞춰 주세요.' }),
-          el('li', {
-            text: '계정·개인정보를 받지 않아요. 메모는 기기에만 저장되고 공유 링크에 들어가지 않아요.',
-          }),
-          el('li', { text: '의학적 진단·치료가 아니므로 감정을 평가하거나 점수화하지 않아요.' }),
+          c.lesson.notes.map((item) => el('li', { text: item })),
         ),
       ),
     ),
@@ -274,23 +257,19 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
   // ── 3) 모둠 활동지 + 관찰 루브릭 ──
   const worksheetSheet = el(
     'article',
-    { class: 'teacher-sheet sheet-worksheet', attrs: { 'aria-label': '모둠 활동지와 관찰 루브릭' } },
-    sheetHeader(
-      'Mood Synth · 모둠 활동지',
-      '우리 모둠의 기분 만들기',
-      '아래 빈칸을 채우며 모둠의 기분을 소리와 하늘로 표현해 보세요.',
-    ),
+    { class: 'teacher-sheet sheet-worksheet', attrs: { 'aria-label': c.worksheet.title } },
+    sheetHeader(c.worksheet.kicker, c.worksheet.title, c.worksheet.lead),
     el(
       'div',
       { class: 'teacher-fields' },
-      el('p', null, '모둠 이름: ', el('span', { class: 'teacher-blank' })),
-      el('p', null, '날짜: ', el('span', { class: 'teacher-blank teacher-blank-short' })),
-      el('p', null, '우리 모둠 기분 이름: ', el('span', { class: 'teacher-blank teacher-blank-wide' })),
+      el('p', null, `${c.worksheet.groupName}: `, el('span', { class: 'teacher-blank' })),
+      el('p', null, `${c.worksheet.date}: `, el('span', { class: 'teacher-blank teacher-blank-short' })),
+      el('p', null, `${c.worksheet.moodName}: `, el('span', { class: 'teacher-blank teacher-blank-wide' })),
     ),
     el(
       'ol',
       { class: 'teacher-worksheet' },
-      WORKSHEET_PROMPTS.map((prompt) =>
+      c.worksheetPrompts.map((prompt) =>
         el(
           'li',
           null,
@@ -302,7 +281,7 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
     el(
       'section',
       { class: 'teacher-section teacher-rubric' },
-      el('h3', { text: '관찰 루브릭 (점수 없음 · 서술형 피드백용)' }),
+      el('h3', { text: c.worksheet.rubricTitle }),
       el(
         'table',
         { class: 'teacher-table teacher-table-small' },
@@ -312,16 +291,13 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
           el(
             'tr',
             null,
-            el('th', { attrs: { scope: 'col' }, text: '관찰 항목' }),
-            el('th', { attrs: { scope: 'col' }, text: '잘하고 있어요' }),
-            el('th', { attrs: { scope: 'col' }, text: '자라나는 중' }),
-            el('th', { attrs: { scope: 'col' }, text: '시작하는 중' }),
+            c.worksheet.rubricCols.map((col) => el('th', { attrs: { scope: 'col' }, text: col })),
           ),
         ),
         el(
           'tbody',
           null,
-          OBSERVATION_RUBRIC.map((row) =>
+          c.rubric.map((row) =>
             el(
               'tr',
               null,
@@ -333,11 +309,87 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
           ),
         ),
       ),
-      el('p', {
-        class: 'teacher-fine',
-        text: '학생을 줄 세우거나 점수를 매기지 않고, 수업 중 관찰한 모습을 다음 대화의 출발점으로 삼아요.',
-      }),
+      el('p', { class: 'teacher-fine', text: c.worksheet.rubricNote }),
     ),
+  );
+
+  // ── 4) 교과 확장 활동지 ──
+  const subjectSheets = c.subjectSheets.map((sheet) =>
+    el(
+      'article',
+      { class: 'teacher-sheet sheet-subject', attrs: { 'aria-label': sheet.title } },
+      sheetHeader(`${sheet.subject} · ${c.card.kicker}`, sheet.title, sheet.lead),
+      el(
+        'div',
+        { class: 'teacher-fields' },
+        el('p', null, `${c.worksheet.groupName}: `, el('span', { class: 'teacher-blank' })),
+        el('p', null, `${c.worksheet.date}: `, el('span', { class: 'teacher-blank teacher-blank-short' })),
+      ),
+      el(
+        'ol',
+        { class: 'teacher-subject-activities' },
+        sheet.activities.map((activity) =>
+          el(
+            'li',
+            { class: 'teacher-subject-activity' },
+            el('strong', { text: activity.title }),
+            el('p', { text: activity.detail }),
+            el('div', { class: 'teacher-lines', attrs: { 'aria-hidden': 'true' } }),
+          ),
+        ),
+      ),
+      el(
+        'section',
+        { class: 'teacher-section' },
+        el('h3', { text: c.card.questionsTitle }),
+        el(
+          'ul',
+          { class: 'teacher-questions' },
+          sheet.prompts.map((prompt) => el('li', { text: prompt })),
+        ),
+      ),
+      el('footer', { class: 'teacher-foot' }, el('p', { text: c.card.footer2 })),
+    ),
+  );
+
+  // ── 5) 기분 일기 워크시트(7일) ──
+  const diaryDays = Array.from({ length: 7 }, (_, i) =>
+    el(
+      'section',
+      { class: 'diary-day' },
+      el('h3', { class: 'diary-day-title', text: c.diary.dayLabel.replace('{n}', String(i + 1)) }),
+      el(
+        'p',
+        { class: 'diary-field' },
+        el('span', { class: 'diary-field-label', text: c.diary.fields.mood }),
+        el('span', { class: 'teacher-blank teacher-blank-wide' }),
+      ),
+      el(
+        'p',
+        { class: 'diary-field' },
+        el('span', { class: 'diary-field-label', text: c.diary.fields.axes }),
+        el('span', { class: 'teacher-blank teacher-blank-full' }),
+      ),
+      el(
+        'p',
+        { class: 'diary-field' },
+        el('span', { class: 'diary-field-label', text: c.diary.fields.weather }),
+        el('span', { class: 'teacher-blank' }),
+      ),
+      el(
+        'p',
+        { class: 'diary-field' },
+        el('span', { class: 'diary-field-label', text: c.diary.fields.note }),
+        el('span', { class: 'teacher-blank teacher-blank-full' }),
+      ),
+    ),
+  );
+  const diarySheet = el(
+    'article',
+    { class: 'teacher-sheet sheet-diary', attrs: { 'aria-label': c.diary.title } },
+    sheetHeader(c.diary.kicker, c.diary.title, c.diary.lead),
+    el('div', { class: 'diary-grid' }, diaryDays),
+    el('footer', { class: 'teacher-foot' }, el('p', { text: c.card.footer2 })),
   );
 
   document.body.classList.add('printing-teacher');
@@ -359,10 +411,9 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
         el('span', { text: t('common.back') }),
       ),
       el('h1', { class: 'view-title', text: t('teacher.title') }),
-      el('div', { class: 'head-actions' }, printCardBtn, printLessonBtn, printAllBtn),
+      el('div', { class: 'head-actions' }, printCardBtn, printLessonBtn, printDiaryBtn, printAllBtn),
     ),
     el('p', { class: 'view-lead no-print', text: t('teacher.lead') }),
-    locale === 'ko' ? null : el('p', { class: 'field-hint no-print', text: t('teacher.koreanOnly') }),
     el(
       'nav',
       { class: 'subnav no-print', attrs: { 'aria-label': t('list.subnavLabel') } },
@@ -378,8 +429,22 @@ export function renderTeacherView(root: HTMLElement, ctx: ViewContext): () => vo
         iconSpan('radio', 16),
         el('span', { text: t('radio.title') }),
       ),
+      el(
+        'a',
+        { class: 'subnav-link', attrs: { href: '#journey' } },
+        iconSpan('sparkle', 16),
+        el('span', { text: t('journey.title') }),
+      ),
     ),
-    el('div', { class: 'teacher-stack' }, cardSheet, lessonSheet, worksheetSheet),
+    el(
+      'div',
+      { class: 'teacher-stack' },
+      cardSheet,
+      lessonSheet,
+      worksheetSheet,
+      ...subjectSheets,
+      diarySheet,
+    ),
   );
   root.replaceChildren(view);
 

@@ -149,9 +149,19 @@ function serviceWorkerPlugin(): Plugin {
   };
 }
 
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
+  version: string;
+};
+
 export default defineConfig({
   base: './',
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   plugins: [productionCspPlugin(), serviceWorkerPlugin()],
+  worker: {
+    format: 'es',
+  },
   build: {
     target: 'es2022',
     cssCodeSplit: false,

@@ -1,0 +1,25 @@
+name: 기능 제안
+description: 새 기능이나 개선 아이디어
+title: '[idea] '
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 어떤 상황에서 불편하거나 아쉬웠나요?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 어떻게 바뀌면 좋을까요?
+    validations:
+      required: true
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: 원칙 확인
+      options:
+        - label: 서버·계정·외부 요청 없이 오프라인에서 동작하는 방식이에요
+        - label: 4슬라이더 중심 화면과 90KB 초기 전송 예산을 해치지 않아요
+        - label: 점수·평가·의학적 효능 표현이 들어가지 않아요
