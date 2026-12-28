@@ -235,7 +235,23 @@ function drawOrb(s: SceneContext): OrbInfo {
 }
 
 function drawClouds(s: SceneContext): void {
-  const { ctx, W, H, unit, t, seed, energy, weight, bright, temp, horizonY, topRgb, bottomRgb, accentRgb, low } = s;
+  const {
+    ctx,
+    W,
+    H,
+    unit,
+    t,
+    seed,
+    energy,
+    weight,
+    bright,
+    temp,
+    horizonY,
+    topRgb,
+    bottomRgb,
+    accentRgb,
+    low,
+  } = s;
   const count = 3 + Math.round(weight * 4) + Math.round((1 - bright) * 2);
   const puffs = low ? 3 : 5;
   const cloudBase = mixRgb(mixRgb(bottomRgb, [255, 255, 255], 0.42), accentRgb, 0.28);
@@ -260,7 +276,8 @@ function drawClouds(s: SceneContext): void {
     for (let p = 0; p < puffs; p += 1) {
       const prng = mulberry32(hashSeed(seed, 'puff', i, p));
       const offset = (p - (puffs - 1) / 2) * cw * 0.27 + (prng() - 0.5) * cw * 0.08;
-      const py = cy + (prng() - 0.5) * ch * 0.35 - Math.cos((p / Math.max(1, puffs - 1) - 0.5) * Math.PI) * ch * 0.3;
+      const py =
+        cy + (prng() - 0.5) * ch * 0.35 - Math.cos((p / Math.max(1, puffs - 1) - 0.5) * Math.PI) * ch * 0.3;
       const rx = cw * (0.2 + prng() * 0.14);
       const ry = ch * (0.62 + prng() * 0.35);
       ctx.fillStyle = rgba(color, 0.55);
@@ -301,7 +318,7 @@ function drawFog(s: SceneContext): void {
   // 안개 덩어리 3개가 아주 느리게 흐른다.
   const drift = t * W * (0.0015 + energy * 0.006);
   for (let i = 0; i < 3; i += 1) {
-    const cx = (((W * (0.2 + i * 0.33) + drift) % (W * 1.4)) + W * 1.4) % (W * 1.4) - W * 0.2;
+    const cx = ((((W * (0.2 + i * 0.33) + drift) % (W * 1.4)) + W * 1.4) % (W * 1.4)) - W * 0.2;
     const cy = horizonY - H * (0.02 + 0.025 * i);
     const rx = W * (0.3 + 0.06 * i);
     const ry = H * 0.045;
@@ -365,7 +382,15 @@ function drawWater(s: SceneContext, orb: OrbInfo): void {
     const alpha = (0.1 + 0.26 * orb.sunAmount) * (1 - prog * 0.72) * (0.7 + 0.3 * wave);
     ctx.fillStyle = rgba(shimmer, Math.max(0, alpha));
     ctx.beginPath();
-    ctx.ellipse(orb.x + wobble, y, Math.max(1, halfW), Math.max(0.8, 1.6 * scale + prog * 1.2 * scale), 0, 0, TAU);
+    ctx.ellipse(
+      orb.x + wobble,
+      y,
+      Math.max(1, halfW),
+      Math.max(0.8, 1.6 * scale + prog * 1.2 * scale),
+      0,
+      0,
+      TAU,
+    );
     ctx.fill();
   }
 
@@ -384,7 +409,10 @@ function drawWater(s: SceneContext, orb: OrbInfo): void {
     const points = 64;
     for (let i = 0; i <= points; i += 1) {
       const x = (i / points) * W;
-      const y = baseY + Math.sin((x / wavelength) * TAU + phase) * amp + Math.sin((x / (wavelength * 0.43)) * TAU - phase * 1.4) * amp * 0.35;
+      const y =
+        baseY +
+        Math.sin((x / wavelength) * TAU + phase) * amp +
+        Math.sin((x / (wavelength * 0.43)) * TAU - phase * 1.4) * amp * 0.35;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -445,9 +473,12 @@ function drawPrecipitation(s: SceneContext): void {
       const swayAmp = W * (0.008 + rng() * 0.018);
       const swayFreq = 0.5 + rng() * 1.1;
       const alpha = 0.45 + rng() * 0.45;
-      const fall = (((phase + t * speed) % 1.08) + 1.08) % 1.08 - 0.04;
+      const fall = ((((phase + t * speed) % 1.08) + 1.08) % 1.08) - 0.04;
       const y = fall * H;
-      const x = (((x0 * W + Math.sin(t * swayFreq + phase * TAU) * swayAmp + t * W * 0.004 * (0.4 + energy)) % W) + W) % W;
+      const x =
+        (((x0 * W + Math.sin(t * swayFreq + phase * TAU) * swayAmp + t * W * 0.004 * (0.4 + energy)) % W) +
+          W) %
+        W;
       ctx.fillStyle = rgba(snowRgb, alpha);
       ctx.beginPath();
       ctx.arc(x, y, Math.max(0.8, size), 0, TAU);
@@ -466,7 +497,7 @@ function drawPrecipitation(s: SceneContext): void {
     const speed = 1 + rng() * 0.75 + energy * 0.5;
     const len = H * (0.026 + rng() * 0.03) * (0.9 + energy * 0.3);
     const alpha = 0.14 + rng() * 0.24 + weight * 0.08;
-    const fall = (((phase + (t * speed) / 1.2) % 1.08) + 1.08) % 1.08 - 0.04;
+    const fall = ((((phase + (t * speed) / 1.2) % 1.08) + 1.08) % 1.08) - 0.04;
     const y = fall * H;
     const x = (((x0 * W * 1.08 - W * 0.08 + y * slant) % W) + W) % W;
     ctx.strokeStyle = rgba(rainRgb, Math.min(0.5, alpha));
@@ -480,7 +511,14 @@ function drawPrecipitation(s: SceneContext): void {
 
 function drawVignette(s: SceneContext): void {
   const { ctx, W, H } = s;
-  const g = ctx.createRadialGradient(W / 2, H * 0.46, Math.min(W, H) * 0.32, W / 2, H * 0.5, Math.max(W, H) * 0.78);
+  const g = ctx.createRadialGradient(
+    W / 2,
+    H * 0.46,
+    Math.min(W, H) * 0.32,
+    W / 2,
+    H * 0.5,
+    Math.max(W, H) * 0.78,
+  );
   g.addColorStop(0, 'rgba(4, 6, 16, 0)');
   g.addColorStop(1, 'rgba(4, 6, 16, 0.42)');
   ctx.fillStyle = g;

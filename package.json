@@ -1,7 +1,7 @@
 {
   "name": "mood-synth",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "무드 신스 — 슬라이더 4개로 기분을 소리와 하늘·날씨로 합성하는 오프라인 웹 앱",
   "scripts": {
@@ -12,16 +12,30 @@
     "icons": "python3 scripts/gen-icons.py",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build",
+    "test:e2e:chromium": "playwright test --project=chromium"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "1.66.1",
     "@types/node": "^26.6.5",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
     "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
     "vite": "^8.3.5",
     "vitest": "^5.0.5"
   },
   "engines": {
     "node": ">=20.19"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
   }
 }

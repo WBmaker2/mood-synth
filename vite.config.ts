@@ -95,7 +95,7 @@ self.addEventListener('fetch', (event) => {
         .catch(() =>
           caches
             .open(CACHE)
-            .then((cache) => cache.match('./index.html'))
+            .then((cache) => cache.match('./index.html', { ignoreVary: true }))
             .then((hit) => hit || caches.match('./index.html'))
             .then((hit) => hit || Response.error()),
         ),
@@ -105,7 +105,7 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     caches.open(CACHE).then((cache) =>
-      cache.match(request, { ignoreSearch: true }).then((hit) => {
+      cache.match(request, { ignoreSearch: true, ignoreVary: true }).then((hit) => {
         if (hit) return hit;
         return fetch(request).then((response) => {
           if (response.ok) cache.put(request, response.clone());
@@ -127,8 +127,15 @@ function serviceWorkerPlugin(): Plugin {
       outDir = resolve(config.root, config.build.outDir);
     },
     closeBundle() {
+      // OG 이미지·설치 화면 스크린샷은 런타임에 필요 없으므로 프리캐시에서 뺀다(첫 설치 전송량 절약).
       const files = listFiles(outDir)
-        .filter((file) => file !== 'sw.js' && !file.endsWith('.map'))
+        .filter(
+          (file) =>
+            file !== 'sw.js' &&
+            !file.endsWith('.map') &&
+            file !== 'og-image.png' &&
+            !file.startsWith('screenshots/'),
+        )
         .sort();
       const hash = createHash('sha256');
       for (const file of files) {

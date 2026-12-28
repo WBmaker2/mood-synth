@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "무드 신스 — 기분 합성기",
   "short_name": "무드 신스",
   "description": "슬라이더 4개로 오늘의 기분을 소리와 하늘·날씨로 표현하는 감각 놀이터",
@@ -7,28 +8,35 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
   "background_color": "#0a0d1a",
   "theme_color": "#0a0d1a",
   "categories": ["music", "entertainment", "education"],
   "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
     {
-      "src": "./icons/icon-192.png",
-      "sizes": "192x192",
+      "src": "./screenshots/wide.png",
+      "sizes": "1280x800",
       "type": "image/png",
-      "purpose": "any"
+      "form_factor": "wide",
+      "label": "무드 신스 스튜디오: 장면, 기분 이름, 슬라이더, 공유·저장 버튼"
     },
     {
-      "src": "./icons/icon-512.png",
-      "sizes": "512x512",
+      "src": "./screenshots/narrow.png",
+      "sizes": "780x1688",
       "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "./icons/icon-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
+      "form_factor": "narrow",
+      "label": "휴대폰 세로 화면의 무드 신스 스튜디오"
     }
+  ],
+  "shortcuts": [
+    { "name": "새 기분 만들기", "short_name": "스튜디오", "url": "./#studio", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "저장한 기분", "short_name": "목록", "url": "./#list", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "수업 모드", "short_name": "수업", "url": "./#classroom", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

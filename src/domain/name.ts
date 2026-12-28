@@ -1,11 +1,11 @@
 import { AXES, MAX_NAME, MAX_NOTE, axisBand, clampAxis } from './recipe';
-import type { MoodRecipe } from './types';
+import type { Locale, MoodRecipe } from './types';
 
 type AxisValues = Pick<MoodRecipe, 'energy' | 'temperature' | 'brightness' | 'weight'>;
 type NameInput = Partial<MoodRecipe>;
 
 /** 행: 온도 구간(0~24, 25~49, 50~74, 75~100), 열: 무게 구간 */
-const ADJECTIVES: readonly (readonly string[])[] = [
+const ADJECTIVES_KO: readonly (readonly string[])[] = [
   ['싸늘한', '싸늘한', '축축한', '축축한'],
   ['은은한', '은은한', '축축한', '묵직한'],
   ['메마른', '나른한', '포근한', '포근한'],
@@ -13,12 +13,49 @@ const ADJECTIVES: readonly (readonly string[])[] = [
 ];
 
 /** 행: 밝기 구간, 열: 에너지 구간 */
-const NOUNS: readonly (readonly string[])[] = [
+const NOUNS_KO: readonly (readonly string[])[] = [
   ['별밤', '별밤', '유리창', '유리창'],
   ['새벽', '새벽', '골목', '골목'],
   ['호숫가', '오후', '오후', '오후'],
   ['정원', '정원', '오후', '물결'],
 ];
+
+const ADJECTIVES_EN: readonly (readonly string[])[] = [
+  ['chilly', 'chilly', 'damp', 'damp'],
+  ['subtle', 'subtle', 'damp', 'heavy'],
+  ['parched', 'lazy', 'cozy', 'cozy'],
+  ['sparkling', 'lazy', 'cozy', 'heavy'],
+];
+
+const NOUNS_EN: readonly (readonly string[])[] = [
+  ['night sky', 'night sky', 'window', 'window'],
+  ['dawn', 'dawn', 'alley', 'alley'],
+  ['lakeside', 'afternoon', 'afternoon', 'afternoon'],
+  ['garden', 'garden', 'afternoon', 'tide'],
+];
+
+const ADJECTIVES_JA: readonly (readonly string[])[] = [
+  ['ひんやりした', 'ひんやりした', 'しっとりした', 'しっとりした'],
+  ['ほんのりした', 'ほんのりした', 'しっとりした', 'ずっしりした'],
+  ['かわいた', 'うとうとした', 'ぬくぬくした', 'ぬくぬくした'],
+  ['きらきらした', 'うとうとした', 'ぬくぬくした', 'ずっしりした'],
+];
+
+const NOUNS_JA: readonly (readonly string[])[] = [
+  ['星夜', '星夜', '窓辺', '窓辺'],
+  ['夜明け', '夜明け', '路地', '路地'],
+  ['湖畔', '午後', '午後', '午後'],
+  ['庭', '庭', '午後', '波'],
+];
+
+const NAME_TABLES: Record<
+  Locale,
+  { adjectives: readonly (readonly string[])[]; nouns: readonly (readonly string[])[] }
+> = {
+  ko: { adjectives: ADJECTIVES_KO, nouns: NOUNS_KO },
+  en: { adjectives: ADJECTIVES_EN, nouns: NOUNS_EN },
+  ja: { adjectives: ADJECTIVES_JA, nouns: NOUNS_JA },
+};
 
 function readAxes(recipe: NameInput): AxisValues {
   return {
@@ -30,16 +67,43 @@ function readAxes(recipe: NameInput): AxisValues {
 }
 
 /** 4축 값만으로 결정되는 기분 이름(시드 무관). 항상 "형용사 명사" 형태. */
-export function moodName(recipe: NameInput): string {
+export function moodName(recipe: NameInput, locale: Locale = 'ko'): string {
   const axes = readAxes(recipe);
-  const adjective = ADJECTIVES[axisBand(axes.temperature)]![axisBand(axes.weight)]!;
-  const noun = NOUNS[axisBand(axes.brightness)]![axisBand(axes.energy)]!;
+  const table = NAME_TABLES[locale] ?? NAME_TABLES.ko;
+  const adjective = table.adjectives[axisBand(axes.temperature)]![axisBand(axes.weight)]!;
+  const noun = table.nouns[axisBand(axes.brightness)]![axisBand(axes.energy)]!;
   return `${adjective} ${noun}`;
 }
 
 /** 기분 카드에 함께 쓰는 짧은 관찰 문장. 의학적·치료적 표현은 쓰지 않는다. */
-export function moodLine(recipe: NameInput): string {
+export function moodLine(recipe: NameInput, locale: Locale = 'ko'): string {
   const axes = readAxes(recipe);
+  if (locale === 'en') {
+    let weatherClause: string;
+    if (axes.weight >= 50)
+      weatherClause = axes.temperature < 15 ? 'Snow falls quietly and' : 'Rain taps softly outside and';
+    else if (axes.brightness < 35) weatherClause = 'Clouds settle over the sky and';
+    else weatherClause = 'The sky opens wide and';
+    let feelClause: string;
+    if (axes.energy < 25) feelClause = 'the mind drifts slowly.';
+    else if (axes.energy < 50) feelClause = 'thoughts move gently along.';
+    else if (axes.energy < 75) feelClause = 'a light rhythm rises up.';
+    else feelClause = 'the mood blooms wide open.';
+    return `${weatherClause} ${feelClause}`;
+  }
+  if (locale === 'ja') {
+    let weatherClause: string;
+    if (axes.weight >= 50)
+      weatherClause = axes.temperature < 15 ? '雪が静かに降りそそぎ、' : '雨音が静かに響いて、';
+    else if (axes.brightness < 35) weatherClause = '雲が空をおおって、';
+    else weatherClause = '空がすっきり晴れて、';
+    let feelClause: string;
+    if (axes.energy < 25) feelClause = '心がゆっくり落ち着きます。';
+    else if (axes.energy < 50) feelClause = '思いが静かに流れていきます。';
+    else if (axes.energy < 75) feelClause = '軽やかなリズムがわいてきます。';
+    else feelClause = '気分がぱっと花ひらきます。';
+    return `${weatherClause}${feelClause}`;
+  }
   let weatherClause: string;
   if (axes.weight >= 50) {
     weatherClause = axes.temperature < 15 ? '눈송이가 조용히 내리고' : '빗소리가 낮게 깔리고';
@@ -71,7 +135,13 @@ export function sanitizeNote(input: unknown): string {
 }
 
 /** 화면·접근성 설명용 축 요약: "에너지 30 · 온도 20 · 밝기 35 · 무게 70" */
-export function axisSummary(recipe: NameInput): string {
+export function axisSummary(recipe: NameInput, locale: Locale = 'ko'): string {
   const axes = readAxes(recipe);
-  return AXES.map((axis) => `${axis.label} ${axes[axis.key]}`).join(' · ');
+  const labels: Record<Locale, Record<string, string>> = {
+    ko: { energy: '에너지', temperature: '온도', brightness: '밝기', weight: '무게' },
+    en: { energy: 'Energy', temperature: 'Warmth', brightness: 'Brightness', weight: 'Weight' },
+    ja: { energy: 'エネルギー', temperature: '温度', brightness: '明るさ', weight: '重さ' },
+  };
+  const table = labels[locale] ?? labels.ko;
+  return AXES.map((axis) => `${table[axis.key]} ${axes[axis.key]}`).join(' · ');
 }

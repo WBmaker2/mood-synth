@@ -26,7 +26,9 @@ async function openApp(page: Page, hash = '#studio', query = '?e2e=1'): Promise<
 
 async function savedItems(
   page: Page,
-): Promise<Array<{ id: string; createdAt: number; name: string; note: string; recipe: Record<string, number> }>> {
+): Promise<
+  Array<{ id: string; createdAt: number; name: string; note: string; recipe: Record<string, number> }>
+> {
   return page.evaluate(() => JSON.parse(localStorage.getItem('mood-synth:v1:saved') || '[]'));
 }
 
@@ -67,7 +69,10 @@ test.describe('무드 신스', () => {
     await expect(page.locator('[data-axis-value="energy"]')).toHaveText('100');
     await expect(energy).toHaveAttribute('aria-valuetext', '에너지 100, 활발함 쪽');
     await expect(name).not.toHaveText(initialName);
-    await expect(page.locator('#mood-scene')).toHaveAttribute('aria-label', new RegExp(await name.textContent() ?? ''));
+    await expect(page.locator('#mood-scene')).toHaveAttribute(
+      'aria-label',
+      new RegExp((await name.textContent()) ?? ''),
+    );
     expect(await page.locator('#share-code').textContent()).toContain('.100.');
 
     // 프리셋: 슬라이더가 부드럽게 이동하고 이름·장면이 바뀐다.
@@ -75,7 +80,10 @@ test.describe('무드 신스', () => {
     await expect(energy).toHaveValue('62');
     await expect(page.locator('#axis-weight')).toHaveValue('30');
     await expect(name).toHaveText('나른한 오후');
-    await expect(page.locator('#mood-scene')).toHaveAttribute('aria-label', '복숭아빛 하늘, 맑음, 나른한 오후');
+    await expect(page.locator('#mood-scene')).toHaveAttribute(
+      'aria-label',
+      '복숭아빛 하늘, 맑음, 나른한 오후',
+    );
     await expect(page.locator('[data-preset="sunny-afternoon"]')).toHaveAttribute('aria-pressed', 'true');
 
     // 이름 안내는 300ms 디바운스 뒤 aria-live로 알린다.
@@ -219,11 +227,17 @@ test.describe('무드 신스', () => {
     expect(await name.textContent()).toBe(initialName);
     expect(after.split('.').slice(0, 5)).toEqual(before.split('.').slice(0, 5));
     expect(seedAfter).not.toBe(seedBefore);
-    const current = await page.evaluate(() => JSON.parse(localStorage.getItem('mood-synth:v1:current') || '{}'));
+    const current = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('mood-synth:v1:current') || '{}'),
+    );
     expect(current.seed.toString(36)).toBe(seedAfter);
   });
 
-  test('공유 링크: 복사 → 새 컨텍스트에서 같은 기분, 메모 미포함, 자동 재생 없음', async ({ browser, page, context }) => {
+  test('공유 링크: 복사 → 새 컨텍스트에서 같은 기분, 메모 미포함, 자동 재생 없음', async ({
+    browser,
+    page,
+    context,
+  }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openApp(page);
     await page.locator('[data-preset="rainy-alley"]').click();
@@ -263,7 +277,9 @@ test.describe('무드 신스', () => {
     await expect(friendPage.locator('#share-listen-btn')).toHaveAttribute('aria-pressed', 'false');
 
     // 받은 기분 보관함에 자동 기록
-    const received = await friendPage.evaluate(() => JSON.parse(localStorage.getItem('mood-synth:v1:received') || '[]'));
+    const received = await friendPage.evaluate(() =>
+      JSON.parse(localStorage.getItem('mood-synth:v1:received') || '[]'),
+    );
     expect(received).toHaveLength(1);
     expect(received[0].code).toBe(shareCode);
 
@@ -275,7 +291,9 @@ test.describe('무드 신스', () => {
     // 내 기분으로 저장 → 메모 없음
     await friendPage.locator('#share-save-btn').click();
     await expect(friendPage.locator('.toast').last()).toContainText('내 저장 목록에 담았어요');
-    const friendSaved = await friendPage.evaluate(() => JSON.parse(localStorage.getItem('mood-synth:v1:saved') || '[]'));
+    const friendSaved = await friendPage.evaluate(() =>
+      JSON.parse(localStorage.getItem('mood-synth:v1:saved') || '[]'),
+    );
     expect(friendSaved).toHaveLength(1);
     expect(friendSaved[0].note).toBe('');
     expect(friendSaved[0].name).toBe('축축한 새벽');
@@ -348,14 +366,32 @@ test.describe('무드 신스', () => {
       localStorage.setItem(
         'mood-synth:v1:saved',
         JSON.stringify([
-          { id: 'a', createdAt: Date.now() - 2000, recipe: { energy: 20, temperature: 20, brightness: 20, weight: 20, seed: 1 }, name: '테스트 하나', note: '' },
-          { id: 'b', createdAt: Date.now() - 1000, recipe: { energy: 60, temperature: 60, brightness: 60, weight: 60, seed: 2 }, name: '테스트 둘', note: '' },
+          {
+            id: 'a',
+            createdAt: Date.now() - 2000,
+            recipe: { energy: 20, temperature: 20, brightness: 20, weight: 20, seed: 1 },
+            name: '테스트 하나',
+            note: '',
+          },
+          {
+            id: 'b',
+            createdAt: Date.now() - 1000,
+            recipe: { energy: 60, temperature: 60, brightness: 60, weight: 60, seed: 2 },
+            name: '테스트 둘',
+            note: '',
+          },
         ]),
       );
       localStorage.setItem(
         'mood-synth:v1:received',
         JSON.stringify([
-          { id: 'r', code: '#m=1.60.60.60.60.2', receivedAt: Date.now(), recipe: { energy: 60, temperature: 60, brightness: 60, weight: 60, seed: 2 }, name: '받은 기분' },
+          {
+            id: 'r',
+            code: '#m=1.60.60.60.60.2',
+            receivedAt: Date.now(),
+            recipe: { energy: 60, temperature: 60, brightness: 60, weight: 60, seed: 2 },
+            name: '받은 기분',
+          },
         ]),
       );
     });
@@ -365,7 +401,9 @@ test.describe('무드 신스', () => {
     // 모션 줄이기
     await page.locator('#settings-reduced-motion').click();
     await expect(page.locator('html')).toHaveClass(/reduce-motion/);
-    let settings = await page.evaluate(() => JSON.parse(localStorage.getItem('mood-synth:v1:settings') || '{}'));
+    let settings = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('mood-synth:v1:settings') || '{}'),
+    );
     expect(settings.reducedMotion).toBe(true);
 
     // 화질
@@ -414,7 +452,9 @@ test.describe('무드 신스', () => {
     await expect(page.locator('#settings-clear-saved')).toContainText('(0개)');
     expect(await savedItems(page)).toHaveLength(0);
     // 받은 기분은 그대로
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mood-synth:v1:received') || '[]'))).toHaveLength(1);
+    expect(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('mood-synth:v1:received') || '[]')),
+    ).toHaveLength(1);
 
     // 모든 데이터 삭제(2차 확인) → 기본 설정 복원
     await page.locator('#settings-clear-all').click();
@@ -458,7 +498,9 @@ test.describe('무드 신스', () => {
         });
       }
     });
-    await expect.poll(async () => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await expect
+      .poll(async () => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+      .toBe(true);
 
     // 온라인 새로고침으로 캐시 준비 완료
     await page.reload();
@@ -558,7 +600,11 @@ test.describe('무드 신스', () => {
         const style = getComputedStyle(el);
         return style.visibility !== 'hidden' && style.display !== 'none';
       };
-      const controls = [...document.querySelectorAll('header button, header a, main button, main a, main input, footer button, footer a')].filter((el) => {
+      const controls = [
+        ...document.querySelectorAll(
+          'header button, header a, main button, main a, main input, footer button, footer a',
+        ),
+      ].filter((el) => {
         if (el.classList.contains('skip-link')) return false;
         if (!isVisible(el) || el.closest('.sr-only')) return false;
         const input = el as HTMLInputElement;
@@ -567,7 +613,11 @@ test.describe('무드 신스', () => {
       const small = controls
         .map((el) => {
           const r = el.getBoundingClientRect();
-          return { id: (el as HTMLElement).id || el.className, w: Math.round(r.width), h: Math.round(r.height) };
+          return {
+            id: (el as HTMLElement).id || el.className,
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+          };
         })
         .filter((item) => item.h < 43.5 || item.w < 43.5);
       const overlaps: string[] = [];
@@ -599,7 +649,10 @@ test.describe('무드 신스', () => {
 
   test('영상 미지원 브라우저에서는 15초 영상 버튼을 숨긴다', async ({ page }) => {
     await page.addInitScript(() => {
-      Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', { value: undefined, configurable: true });
+      Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', {
+        value: undefined,
+        configurable: true,
+      });
     });
     await openApp(page, '#studio', '?e2e=1');
     await expect(page.locator('#mood-name')).toBeVisible();
@@ -617,8 +670,20 @@ test.describe('무드 신스', () => {
         localStorage.setItem(
           'mood-synth:v1:saved',
           JSON.stringify([
-            { id: 'first', createdAt: first, recipe: { energy: 30, temperature: 30, brightness: 28, weight: 72, seed: 5 }, name: '축축한 골목', note: '달력에 안 보이는 메모' },
-            { id: 'last', createdAt: last, recipe: { energy: 62, temperature: 78, brightness: 82, weight: 30, seed: 6 }, name: '나른한 오후', note: '' },
+            {
+              id: 'first',
+              createdAt: first,
+              recipe: { energy: 30, temperature: 30, brightness: 28, weight: 72, seed: 5 },
+              name: '축축한 골목',
+              note: '달력에 안 보이는 메모',
+            },
+            {
+              id: 'last',
+              createdAt: last,
+              recipe: { energy: 62, temperature: 78, brightness: 82, weight: 30, seed: 6 },
+              name: '나른한 오후',
+              note: '',
+            },
           ]),
         );
       } catch {

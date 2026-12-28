@@ -1,5 +1,5 @@
 import { AXES, clampAxis } from '../domain/recipe';
-import type { MoodRecipe } from '../domain/types';
+import type { Locale, MoodRecipe } from '../domain/types';
 import { renderScene } from '../visual/mood-scene';
 import { weatherLabel, weatherOf } from '../visual/palette';
 import { dateStamp, downloadBlob, formatDateDots } from './download';
@@ -15,7 +15,26 @@ export interface CardOptions {
   name: string;
   date?: Date | null;
   sceneTime?: number;
+  locale?: Locale;
 }
+
+const CARD_LABELS: Record<Locale, { today: string; disclaimer: string; brand: string }> = {
+  ko: {
+    today: '오늘의 기분',
+    disclaimer: '재미와 표현을 위한 기분 놀이 · 의학적 진단이나 치료가 아니에요',
+    brand: 'Mood Synth · 기분 합성기',
+  },
+  en: {
+    today: "Today's mood",
+    disclaimer: 'A mood play for fun and expression · Not medical diagnosis or therapy',
+    brand: 'Mood Synth',
+  },
+  ja: {
+    today: '今日の気分',
+    disclaimer: '楽しさと表現のための気分あそび · 医学的な診断や治療ではありません',
+    brand: 'Mood Synth · 気分シンセサイザー',
+  },
+};
 
 export function cardFilename(date: Date = new Date()): string {
   return `mood-synth_${dateStamp(date)}.png`;
@@ -76,6 +95,9 @@ export function renderCardCanvas(recipe: MoodRecipe, opts: CardOptions): HTMLCan
   const margin = 76;
   const contentW = W - margin * 2;
 
+  const locale: Locale = opts.locale ?? 'ko';
+  const labels = CARD_LABELS[locale] ?? CARD_LABELS.ko;
+
   // 1) 장면 정지 프레임
   renderScene(ctx, recipe, opts.sceneTime ?? 9.5, 'high');
 
@@ -103,7 +125,7 @@ export function renderCardCanvas(recipe: MoodRecipe, opts: CardOptions): HTMLCan
   ctx.fillStyle = '#ffd479';
   ctx.fillText('✦', margin + ctx.measureText('Mood Synth').width + 14, 96);
 
-  const pillLabel = weatherLabel(weatherOf(recipe));
+  const pillLabel = weatherLabel(weatherOf(recipe), locale);
   ctx.font = `600 26px ${SANS}`;
   const pillW = ctx.measureText(pillLabel).width + 44;
   const pillX = W - margin - pillW;
@@ -121,7 +143,7 @@ export function renderCardCanvas(recipe: MoodRecipe, opts: CardOptions): HTMLCan
   ctx.textAlign = 'left';
   ctx.font = `600 28px ${SANS}`;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.76)';
-  ctx.fillText('오늘의 기분', margin, 884);
+  ctx.fillText(labels.today, margin, 884);
 
   // 6) 이름 (20자까지 자동 축소)
   const name = opts.name || '무드';
@@ -168,13 +190,18 @@ export function renderCardCanvas(recipe: MoodRecipe, opts: CardOptions): HTMLCan
   if (opts.date) ctx.fillText(formatDateDots(opts.date), margin, 1222);
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-  ctx.fillText('Mood Synth · 기분 합성기', W - margin, 1222);
+  ctx.fillText(labels.brand, W - margin, 1222);
 
   // 9) 면책 문구
   ctx.textAlign = 'left';
-  ctx.font = `500 24px ${SANS}`;
+  let disclaimerSize = 24;
+  ctx.font = `500 ${disclaimerSize}px ${SANS}`;
+  while (disclaimerSize > 15 && ctx.measureText(labels.disclaimer).width > contentW) {
+    disclaimerSize -= 1;
+    ctx.font = `500 ${disclaimerSize}px ${SANS}`;
+  }
   ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-  ctx.fillText('재미와 표현을 위한 기분 놀이 · 의학적 진단이나 치료가 아니에요', margin, 1300);
+  ctx.fillText(labels.disclaimer, margin, 1300);
 
   return canvas;
 }

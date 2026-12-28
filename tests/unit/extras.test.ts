@@ -1,19 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { buildBreathWave } from '../../src/audio/mood-audio';
+import { buildBreathWave } from '../../src/audio/breath-wave';
+import { getBreathPattern } from '../../src/domain/breathing';
 import { generateBar } from '../../src/audio/schedule';
 import { TEACHER_AXIS_ROWS, TEACHER_QUESTIONS } from '../../src/ui/teacher-card';
 import { UPDATES, sortedUpdates } from '../../src/content/updates';
 
 describe('호흡 파형', () => {
   it('PeriodicWave 계수를 만들고 정규화 없이 진폭을 보존한다', () => {
-    let captured: { real: Float32Array; imag: Float32Array; opts?: { disableNormalization?: boolean } } | null = null;
+    let captured: {
+      real: Float32Array;
+      imag: Float32Array;
+      opts?: { disableNormalization?: boolean };
+    } | null = null;
     const fakeCtx = {
       createPeriodicWave(real: Float32Array, imag: Float32Array, opts?: { disableNormalization?: boolean }) {
         captured = { real, imag, opts };
         return {} as PeriodicWave;
       },
     } as unknown as BaseAudioContext;
-    buildBreathWave(fakeCtx);
+    buildBreathWave(fakeCtx, getBreathPattern('4-6'));
     expect(captured).not.toBeNull();
     expect(captured!.opts?.disableNormalization).toBe(true);
     expect(captured!.real.length).toBe(25);

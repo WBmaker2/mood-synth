@@ -4,7 +4,13 @@ import { buildShareUrl, decodeShare, encodeShare } from '../../src/domain/share'
 import type { MoodRecipe } from '../../src/domain/types';
 
 // 설계 문서 예시의 시드 문자열 '1a2b'를 36진수로 푼 값
-const sample: MoodRecipe = { energy: 60, temperature: 40, brightness: 35, weight: 70, seed: parseInt('1a2b', 36) };
+const sample: MoodRecipe = {
+  energy: 60,
+  temperature: 40,
+  brightness: 35,
+  weight: 70,
+  seed: parseInt('1a2b', 36),
+};
 
 describe('공유 코드 인코딩·디코딩', () => {
   it('설계 문서 형식과 예시를 그대로 만든다', () => {
@@ -66,7 +72,12 @@ describe('공유 코드 인코딩·디코딩', () => {
   });
 
   it('인코딩 결과에 이름·메모·시각이 들어가지 않는다', () => {
-    const sneaky = { ...sample, note: '비밀 메모', name: '비밀 이름', createdAt: 123456 } as unknown as MoodRecipe;
+    const sneaky = {
+      ...sample,
+      note: '비밀 메모',
+      name: '비밀 이름',
+      createdAt: 123456,
+    } as unknown as MoodRecipe;
     const encoded = encodeShare(sneaky);
     expect(encoded).toBe('#m=1.60.40.35.70.1a2b');
     expect(encoded).not.toContain('비밀');

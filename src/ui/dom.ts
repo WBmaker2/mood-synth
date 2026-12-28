@@ -65,7 +65,11 @@ export function mount(parent: Node, ...children: Child[]): void {
   append(parent, children);
 }
 
-export function setAttr(node: Element, name: string, value: string | number | boolean | null | undefined): void {
+export function setAttr(
+  node: Element,
+  name: string,
+  value: string | number | boolean | null | undefined,
+): void {
   if (value === false || value === null || value === undefined) node.removeAttribute(name);
   else if (value === true) node.setAttribute(name, '');
   else node.setAttribute(name, String(value));
@@ -103,19 +107,43 @@ export function announce(message: string): void {
   }, 40);
 }
 
-/** 화면 아래 토스트 + 스크린리더 안내. */
-export function toast(message: string): void {
+export interface ToastOptions {
+  /** 실행 취소처럼 토스트 안에 둘 버튼 이름. 지정하면 6.5초 동안 유지된다. */
+  actionLabel?: string;
+  onAction?: () => void;
+  duration?: number;
+}
+
+/** 화면 아래 토스트 + 스크린리더 안내. actionLabel이 있으면 버튼이 달린다. */
+export function toast(message: string, opts: ToastOptions = {}): void {
   const region = ensureRegion('toast-region', 'div');
   region.className = 'toast-region';
   region.setAttribute('role', 'presentation');
-  const item = el('div', { class: 'toast', text: message });
-  region.appendChild(item);
-  while (region.children.length > 3) region.firstElementChild?.remove();
-  window.setTimeout(() => {
+  const hasAction = Boolean(opts.actionLabel && opts.onAction);
+  const item = el('div', { class: hasAction ? 'toast has-action' : 'toast' });
+  item.appendChild(el('span', { class: 'toast-text', text: message }));
+  let timer = 0;
+  const dismiss = (): void => {
+    window.clearTimeout(timer);
     item.classList.add('toast-out');
     window.setTimeout(() => item.remove(), 260);
-  }, 3200);
-  announce(message);
+  };
+  if (hasAction) {
+    const action = el('button', {
+      class: 'toast-action',
+      attrs: { type: 'button' },
+      text: opts.actionLabel ?? '',
+    });
+    action.addEventListener('click', () => {
+      dismiss();
+      opts.onAction?.();
+    });
+    item.appendChild(action);
+  }
+  region.appendChild(item);
+  while (region.children.length > 3) region.firstElementChild?.remove();
+  timer = window.setTimeout(dismiss, opts.duration ?? (hasAction ? 6500 : 3200));
+  announce(opts.actionLabel ? `${message} ‘${opts.actionLabel}’ 버튼이 있어요.` : message);
 }
 
 /** 클립보드 복사: Clipboard API → execCommand 대체. */

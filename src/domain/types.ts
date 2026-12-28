@@ -34,6 +34,7 @@ export interface ReceivedMood {
 
 export type Quality = 'high' | 'low';
 export type InstrumentId = 'pad' | 'musicbox' | 'epiano';
+export type Locale = 'ko' | 'en' | 'ja';
 
 export interface Settings {
   volume: number; // 0~100, 기본 60
@@ -43,6 +44,7 @@ export interface Settings {
   showDateOnCard: boolean;
   soundOnByDefault: false; // 항상 false(자동 재생 금지)
   instrument: InstrumentId; // Phase 2 확장: 멜로디 악기 팔레트
+  language: Locale; // v1.1: UI·이름 언어(기본 ko)
 }
 
 export interface CurrentMood extends MoodRecipe {
@@ -53,6 +55,16 @@ export interface CurrentMood extends MoodRecipe {
 
 export type KeyId = 'Aminor' | 'Ddorian' | 'Cmajor' | 'Flydian';
 
-export type ViewId = 'studio' | 'list' | 'calendar' | 'received' | 'teacher' | 'settings' | 'share';
+export type ViewId =
+  | 'studio'
+  | 'list'
+  | 'calendar'
+  | 'received'
+  | 'teacher'
+  | 'classroom'
+  | 'radio'
+  | 'about'
+  | 'settings'
+  | 'share';
 
 export type WeatherKind = 'rain' | 'snow' | 'cloudy' | 'clear';

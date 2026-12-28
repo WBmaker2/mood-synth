@@ -1,7 +1,7 @@
 import { clampAxis } from '../domain/recipe';
 import { hashSeed, mulberry32 } from '../domain/rng';
 import type { KeyId } from '../domain/types';
-import { KEY_DEFS } from './scales';
+import { KEY_DEFS, chordAt } from './scales';
 
 export interface BarNote {
   step: number; // 0~15 (16분음표)
@@ -41,20 +41,22 @@ const WEAK_STEPS = [1, 3, 5, 7, 9, 11, 13, 15];
 
 /**
  * 시드·조성·마디 번호로 결정되는 한 마디 멜로디.
- * 같은 입력이면 언제나 같은 노트가 나온다.
+ * 같은 입력이면 언제나 같은 노트가 나온다. 코드는 8마디 프레이즈(4~7마디 변주)를 따른다.
  */
 export function generateBar(seed: number, key: KeyId, bar: number, noteCount: number): BarNote[] {
   const count = Math.min(16, Math.max(1, Math.round(noteCount)));
-  const focusBar = ((bar % 4) + 4) % 4;
   const def = KEY_DEFS[key];
-  const chord = def.chords[focusBar]!;
+  const chord = chordAt(key, bar, seed);
   const rng = mulberry32(hashSeed(seed, key, bar, 'melody'));
 
   // 박자 위치: 강박 → 약박 → 엇박 순서로 뽑아 자연스러운 리듬을 만든다.
   // 첫 박(step 0)은 항상 포함해 소리를 켠 직후 첫 마디부터 멜로디가 또렷하게 들리게 한다.
   const orderedSteps = [
     0,
-    ...shuffle(STRONG_STEPS.filter((step) => step !== 0), rng),
+    ...shuffle(
+      STRONG_STEPS.filter((step) => step !== 0),
+      rng,
+    ),
     ...shuffle(MEDIUM_STEPS, rng),
     ...shuffle(WEAK_STEPS, rng),
   ];
@@ -77,4 +79,10 @@ export function generateBar(seed: number, key: KeyId, bar: number, noteCount: nu
 export function barNoiseFactor(seed: number, bar: number): number {
   const rng = mulberry32(hashSeed(seed, bar, 'noise'));
   return 0.8 + rng() * 0.4;
+}
+
+/** 멜로디 휴머나이즈: 노트 시각에 더할 미세한 오프셋(±0.008초, 결정적). */
+export function noteOffsetSec(seed: number, bar: number, step: number): number {
+  const rng = mulberry32(hashSeed(seed, bar, step, 'humanize'));
+  return Math.round((rng() * 2 - 1) * 0.008 * 10000) / 10000;
 }

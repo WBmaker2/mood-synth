@@ -120,16 +120,22 @@ def make_art(size: int, rounded: bool) -> Image.Image:
     return img.resize((size, size), Image.LANCZOS)
 
 
+def save_optimized(img: Image.Image, path: Path) -> None:
+    """그라데이션 아이콘을 256색 팔레트로 줄여 파일 크기를 낮춘다(디더링 유지)."""
+    q = img.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
+    q.save(path, optimize=True)
+
+
 def main() -> None:
-    make_art(512, True).save(OUT / "icon-512.png")
-    make_art(192, True).save(OUT / "icon-192.png")
+    save_optimized(make_art(512, True), OUT / "icon-512.png")
+    save_optimized(make_art(192, True), OUT / "icon-192.png")
     # maskable: 가장자리까지 배경을 채우고 핵심 요소는 안전 영역(중앙 80%)에 유지
     maskable = Image.new("RGBA", (512, 512), (14, 18, 52, 255))
     art = make_art(512, False)
     inner = art.crop((52, 52, 460, 460)).resize((410, 410), Image.LANCZOS)
     maskable.alpha_composite(inner, (51, 51))
-    maskable.convert("RGB").save(OUT / "icon-maskable-512.png")
-    make_art(180, False).convert("RGB").save(OUT / "apple-touch-icon.png")
+    save_optimized(maskable.convert("RGB"), OUT / "icon-maskable-512.png")
+    save_optimized(make_art(180, False).convert("RGB"), OUT / "apple-touch-icon.png")
 
     favicon = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>

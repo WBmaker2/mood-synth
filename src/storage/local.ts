@@ -1,9 +1,11 @@
+import { getBreathPattern, isBreathPatternId, type BreathPatternId } from '../domain/breathing';
 import { moodName, sanitizeMoodName, sanitizeNote } from '../domain/name';
 import { MAX_SAVED, clampAxis, normalizeRecipe } from '../domain/recipe';
 import { decodeShare } from '../domain/share';
 import type {
   CurrentMood,
   InstrumentId,
+  Locale,
   MoodRecipe,
   Quality,
   ReceivedMood,
@@ -16,7 +18,12 @@ export const STORAGE_KEYS = {
   settings: 'mood-synth:v1:settings',
   current: 'mood-synth:v1:current',
   received: 'mood-synth:v1:received',
+  breathLog: 'mood-synth:v1:breath-log',
+  onboarded: 'mood-synth:v1:onboarded',
+  schema: 'mood-synth:schema',
 } as const;
+
+export const SCHEMA_VERSION = 2;
 
 export const DEFAULT_SETTINGS: Settings = {
   volume: 60,
@@ -26,9 +33,18 @@ export const DEFAULT_SETTINGS: Settings = {
   showDateOnCard: true,
   soundOnByDefault: false,
   instrument: 'musicbox',
+  language: 'ko',
 };
 
+export interface BreathLogEntry {
+  at: number;
+  pattern: BreathPatternId;
+  seconds: number;
+  note: string;
+}
+
 const INSTRUMENTS: readonly InstrumentId[] = ['pad', 'musicbox', 'epiano'];
+const LOCALES: readonly Locale[] = ['ko', 'en', 'ja'];
 
 function resolveStorage(storage?: Storage | null): Storage | null {
   if (storage !== undefined) return storage;
@@ -63,13 +79,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function clampText(input: unknown, max: number): string {
+  if (typeof input !== 'string') return '';
+  return Array.from(input.replace(/\s+/g, ' ').trim()).slice(0, max).join('').trim();
+}
+
 export function normalizeSettings(raw: unknown): Settings {
   const src = isRecord(raw) ? raw : {};
-  const volume = typeof src.volume === 'number' && Number.isFinite(src.volume) ? clampAxis(src.volume, 60) : 60;
+  const volume =
+    typeof src.volume === 'number' && Number.isFinite(src.volume) ? clampAxis(src.volume, 60) : 60;
   const quality: Quality = src.quality === 'low' ? 'low' : 'high';
   const instrument: InstrumentId = INSTRUMENTS.includes(src.instrument as InstrumentId)
     ? (src.instrument as InstrumentId)
     : 'musicbox';
+  const language: Locale = LOCALES.includes(src.language as Locale) ? (src.language as Locale) : 'ko';
   return {
     volume,
     pauseWhenHidden: typeof src.pauseWhenHidden === 'boolean' ? src.pauseWhenHidden : true,
@@ -78,6 +101,7 @@ export function normalizeSettings(raw: unknown): Settings {
     showDateOnCard: typeof src.showDateOnCard === 'boolean' ? src.showDateOnCard : true,
     soundOnByDefault: false,
     instrument,
+    language,
   };
 }
 
@@ -119,7 +143,8 @@ export function normalizeReceived(raw: unknown, fallbackDate = 0): ReceivedMood 
     typeof raw.receivedAt === 'number' && Number.isFinite(raw.receivedAt) && raw.receivedAt > 0
       ? raw.receivedAt
       : fallbackDate;
-  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `received-${receivedAt}`;
+  const id =
+    typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `received-${receivedAt}`;
   return {
     id,
     code,
@@ -127,6 +152,19 @@ export function normalizeReceived(raw: unknown, fallbackDate = 0): ReceivedMood 
     recipe,
     name: sanitizeMoodName(raw.name) || moodName(recipe),
   };
+}
+
+export function normalizeBreathLogEntry(raw: unknown, fallbackAt = 0): BreathLogEntry | null {
+  if (!isRecord(raw)) return null;
+  const pattern = isBreathPatternId(raw.pattern) ? raw.pattern : getBreathPattern(raw.pattern).id;
+  const at = typeof raw.at === 'number' && Number.isFinite(raw.at) && raw.at > 0 ? raw.at : fallbackAt;
+  const seconds =
+    typeof raw.seconds === 'number' && Number.isFinite(raw.seconds)
+      ? Math.min(7200, Math.max(0, Math.round(raw.seconds)))
+      : 0;
+  const note = clampText(raw.note, 60);
+  if (!note && seconds <= 0) return null;
+  return { at, pattern, seconds, note };
 }
 
 export function readSaved(storage?: Storage | null): SavedMood[] {
@@ -203,6 +241,83 @@ export function writeReceived(list: readonly ReceivedMood[], storage?: Storage |
 export function appendReceived(list: readonly ReceivedMood[], item: ReceivedMood): ReceivedMood[] {
   const next = [item, ...list.filter((entry) => entry.code !== item.code)];
   return next.slice(0, MAX_SAVED);
+}
+
+export function readBreathLog(storage?: Storage | null): BreathLogEntry[] {
+  const raw = readJson(resolveStorage(storage), STORAGE_KEYS.breathLog);
+  if (!Array.isArray(raw)) return [];
+  const out: BreathLogEntry[] = [];
+  for (const item of raw) {
+    const entry = normalizeBreathLogEntry(item);
+    if (entry) out.push(entry);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export function writeBreathLog(list: readonly BreathLogEntry[], storage?: Storage | null): void {
+  const clean: BreathLogEntry[] = [];
+  for (const item of list) {
+    const entry = normalizeBreathLogEntry(item);
+    if (entry) clean.push(entry);
+    if (clean.length >= 20) break;
+  }
+  writeJson(resolveStorage(storage), STORAGE_KEYS.breathLog, clean);
+}
+
+export function appendBreathLog(list: readonly BreathLogEntry[], entry: BreathLogEntry): BreathLogEntry[] {
+  return [entry, ...list].slice(0, 20);
+}
+
+export function isOnboarded(storage?: Storage | null): boolean {
+  const s = resolveStorage(storage);
+  if (!s) return false;
+  try {
+    return s.getItem(STORAGE_KEYS.onboarded) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setOnboarded(value: boolean, storage?: Storage | null): void {
+  const s = resolveStorage(storage);
+  if (!s) return;
+  try {
+    if (value) s.setItem(STORAGE_KEYS.onboarded, '1');
+    else s.removeItem(STORAGE_KEYS.onboarded);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * 저장소 스키마 마이그레이션. v1(스키마 표시 없음) 데이터를 정규화해 다시 쓰고 2로 표시한다.
+ * 반환값: 실제로 마이그레이션을 수행했는지 여부.
+ */
+export function migrateStorage(storage?: Storage | null): boolean {
+  const s = resolveStorage(storage);
+  if (!s) return false;
+  let version = 0;
+  try {
+    version = Number(s.getItem(STORAGE_KEYS.schema) || '0') || 0;
+  } catch {
+    // 저장소 접근 불가 → 0으로 간주
+  }
+  if (version >= SCHEMA_VERSION) return false;
+  try {
+    const hasSaved = s.getItem(STORAGE_KEYS.saved) !== null;
+    const hasReceived = s.getItem(STORAGE_KEYS.received) !== null;
+    const hasSettings = s.getItem(STORAGE_KEYS.settings) !== null;
+    if (hasSaved) writeSaved(readSaved(s), s);
+    if (hasReceived) writeReceived(readReceived(s), s);
+    if (hasSettings) writeSettings(readSettings(s), s);
+    const current = readCurrent(moodName, s);
+    if (current) writeCurrent(current, s);
+    s.setItem(STORAGE_KEYS.schema, String(SCHEMA_VERSION));
+  } catch {
+    // 저장소 접근 불가 시 조용히 넘어간다.
+  }
+  return true;
 }
 
 export function clearSaved(storage?: Storage | null): void {

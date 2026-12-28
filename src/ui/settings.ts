@@ -1,16 +1,25 @@
 import type { ViewContext } from '../app/context';
-import { clearAll, clearSaved, readReceived, readSaved, writeReceived } from '../storage/local';
 import type { InstrumentId, Quality, Settings } from '../domain/types';
+import { getLocale, isLocale, LOCALE_OPTIONS, t } from '../i18n';
+import { instrumentHint, instrumentLabel } from '../i18n/labels';
+import { backupFilename, createBackup, mergeReceived, mergeSaved, parseBackup } from '../storage/backup';
+import {
+  clearAll,
+  clearSaved,
+  readReceived,
+  readSaved,
+  readSettings,
+  writeReceived,
+  writeSaved,
+  writeSettings,
+} from '../storage/local';
+import { downloadBlob } from '../export/download';
 import { el, iconSpan, toast } from './dom';
 import { confirmDialog } from './modal';
 
-const INSTRUMENT_OPTIONS: Array<{ id: InstrumentId; name: string; hint: string }> = [
-  { id: 'pad', name: '패드', hint: '부드럽게 이어지는 멜로디' },
-  { id: 'musicbox', name: '오르골', hint: '맑고 또렷한 종소리' },
-  { id: 'epiano', name: '일렉트릭 피아노', hint: '따뜻하고 둥근 건반 소리' },
-];
+const INSTRUMENT_IDS: readonly InstrumentId[] = ['pad', 'musicbox', 'epiano'];
 
-/** 설정 화면: 소리·화면·데이터·도움말. 모든 변경은 즉시 저장되고 엔진에 반영된다. */
+/** 설정 화면: 소리·화면·데이터(백업/삭제)·도움말. 모든 변경은 즉시 저장되고 엔진에 반영된다. */
 export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => void {
   const { store, engine } = ctx;
   const ac = new AbortController();
@@ -19,129 +28,318 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
   // ── 소리 ──
   const volumeInput = el('input', {
     class: 'slider',
-    attrs: { id: 'settings-volume', type: 'range', min: 0, max: 100, step: 1, 'aria-describedby': 'settings-volume-value' },
+    attrs: {
+      id: 'settings-volume',
+      type: 'range',
+      min: 0,
+      max: 100,
+      step: 1,
+      'aria-describedby': 'settings-volume-value',
+    },
   });
-  const volumeOut = el('output', { class: 'slider-value', attrs: { id: 'settings-volume-value', for: 'settings-volume' }, text: '60' });
-  volumeInput.addEventListener('input', () => {
-    store.updateSettings({ volume: Number(volumeInput.value) });
-  }, { signal });
+  const volumeOut = el('output', {
+    class: 'slider-value',
+    attrs: { id: 'settings-volume-value', for: 'settings-volume' },
+    text: '60',
+  });
+  volumeInput.addEventListener(
+    'input',
+    () => {
+      store.updateSettings({ volume: Number(volumeInput.value) });
+    },
+    { signal },
+  );
 
   const pauseInput = el('input', { attrs: { id: 'settings-pause-hidden', type: 'checkbox' } });
-  pauseInput.addEventListener('change', () => {
-    store.updateSettings({ pauseWhenHidden: pauseInput.checked });
-  }, { signal });
+  pauseInput.addEventListener(
+    'change',
+    () => {
+      store.updateSettings({ pauseWhenHidden: pauseInput.checked });
+    },
+    { signal },
+  );
 
   const instrumentInputs = new Map<InstrumentId, HTMLInputElement>();
-  const instrumentRows = INSTRUMENT_OPTIONS.map((opt) => {
-    const input = el('input', { attrs: { type: 'radio', name: 'settings-instrument', value: opt.id } });
-    input.addEventListener('change', () => {
-      if (input.checked) store.updateSettings({ instrument: opt.id });
-    }, { signal });
-    instrumentInputs.set(opt.id, input);
+  const instrumentRows = INSTRUMENT_IDS.map((id) => {
+    const input = el('input', {
+      attrs: { type: 'radio', name: 'settings-instrument', id: `instrument-${id}`, value: id },
+    });
+    input.addEventListener(
+      'change',
+      () => {
+        if (input.checked) store.updateSettings({ instrument: id });
+      },
+      { signal },
+    );
+    instrumentInputs.set(id, input);
     return el(
       'label',
-      { class: 'radio-row', attrs: { for: `instrument-${opt.id}` } },
+      { class: 'radio-row', attrs: { for: `instrument-${id}` } },
       input,
       el(
         'span',
         { class: 'radio-text' },
-        el('span', { class: 'radio-title', text: opt.name }),
-        el('span', { class: 'radio-hint', text: opt.hint }),
+        el('span', { class: 'radio-title', text: instrumentLabel(id) }),
+        el('span', { class: 'radio-hint', text: instrumentHint(id) }),
       ),
     );
   });
-  // id는 label의 for 대신 input에 직접 부여
-  INSTRUMENT_OPTIONS.forEach((opt) => {
-    instrumentInputs.get(opt.id)!.id = `instrument-${opt.id}`;
-  });
 
   // ── 화면 ──
-  const reducedInput = el('input', { attrs: { id: 'settings-reduced-motion', type: 'checkbox', 'aria-describedby': 'settings-reduced-hint' } });
-  reducedInput.addEventListener('change', () => {
-    store.updateSettings({ reducedMotion: reducedInput.checked });
-  }, { signal });
+  const reducedInput = el('input', {
+    attrs: { id: 'settings-reduced-motion', type: 'checkbox', 'aria-describedby': 'settings-reduced-hint' },
+  });
+  reducedInput.addEventListener(
+    'change',
+    () => {
+      store.updateSettings({ reducedMotion: reducedInput.checked });
+    },
+    { signal },
+  );
   const reducedHint = el('p', { class: 'field-hint', attrs: { id: 'settings-reduced-hint' } });
 
   const qualityButtons = new Map<Quality, HTMLButtonElement>();
   for (const q of ['high', 'low'] as const) {
     const btn = el('button', {
       class: 'seg-btn',
-      attrs: { type: 'button', 'aria-pressed': 'false', 'aria-label': q === 'high' ? '고화질' : '저화질' },
-      text: q === 'high' ? '고화질' : '저화질',
+      attrs: {
+        type: 'button',
+        'aria-pressed': 'false',
+        'aria-label': t(q === 'high' ? 'quality.high' : 'quality.low'),
+      },
+      text: t(q === 'high' ? 'quality.high' : 'quality.low'),
     });
     btn.addEventListener('click', () => store.updateSettings({ quality: q }), { signal });
     qualityButtons.set(q, btn);
   }
 
   const dateInput = el('input', { attrs: { id: 'settings-card-date', type: 'checkbox' } });
-  dateInput.addEventListener('change', () => {
-    store.updateSettings({ showDateOnCard: dateInput.checked });
-  }, { signal });
+  dateInput.addEventListener(
+    'change',
+    () => {
+      store.updateSettings({ showDateOnCard: dateInput.checked });
+    },
+    { signal },
+  );
+
+  // ── 언어 ──
+  const languageSelect = el(
+    'select',
+    { class: 'text-input settings-language', attrs: { id: 'settings-language' } },
+    LOCALE_OPTIONS.map((opt) => el('option', { attrs: { value: opt.id }, text: opt.label })),
+  );
+  languageSelect.addEventListener(
+    'change',
+    () => {
+      const next = isLocale(languageSelect.value) ? languageSelect.value : 'ko';
+      store.updateSettings({ language: next });
+      void ctx.setLanguage(next);
+    },
+    { signal },
+  );
 
   // ── 데이터 ──
-  const clearSavedBtn = el('button', { class: 'btn btn-secondary', attrs: { type: 'button', id: 'settings-clear-saved' } }, iconSpan('trash', 16), el('span', { text: '저장한 기분 전체 삭제' }));
-  const clearReceivedBtn = el('button', { class: 'btn btn-secondary', attrs: { type: 'button', id: 'settings-clear-received' } }, iconSpan('trash', 16), el('span', { text: '받은 기분 전체 삭제' }));
-  const clearAllBtn = el('button', { class: 'btn btn-danger', attrs: { type: 'button', id: 'settings-clear-all' } }, iconSpan('trash', 16), el('span', { text: '모든 데이터 삭제' }));
+  const exportBtn = el(
+    'button',
+    { class: 'btn btn-secondary', attrs: { type: 'button', id: 'settings-backup-export' } },
+    iconSpan('download', 16),
+    el('span', { text: t('backup.export') }),
+  );
+  const importBtn = el(
+    'button',
+    { class: 'btn btn-secondary', attrs: { type: 'button', id: 'settings-backup-import' } },
+    iconSpan('save', 16),
+    el('span', { text: t('backup.import') }),
+  );
+  const fileInput = el('input', {
+    attrs: {
+      id: 'settings-backup-file',
+      type: 'file',
+      accept: '.json,application/json',
+      hidden: true,
+      'aria-hidden': 'true',
+      tabindex: '-1',
+    },
+  });
+  const clearSavedBtn = el(
+    'button',
+    { class: 'btn btn-secondary', attrs: { type: 'button', id: 'settings-clear-saved' } },
+    iconSpan('trash', 16),
+    el('span', { text: t('settings.clearSaved', { count: 0 }) }),
+  );
+  const clearReceivedBtn = el(
+    'button',
+    { class: 'btn btn-secondary', attrs: { type: 'button', id: 'settings-clear-received' } },
+    iconSpan('trash', 16),
+    el('span', { text: t('settings.clearReceived', { count: 0 }) }),
+  );
+  const clearAllBtn = el(
+    'button',
+    { class: 'btn btn-danger', attrs: { type: 'button', id: 'settings-clear-all' } },
+    iconSpan('trash', 16),
+    el('span', { text: t('settings.clearAll') }),
+  );
 
-  clearSavedBtn.addEventListener('click', () => {
-    void (async () => {
-      const count = readSaved().length;
-      if (count === 0) {
-        toast('저장한 기분이 없어요.');
-        return;
+  exportBtn.addEventListener(
+    'click',
+    () => {
+      try {
+        const backup = createBackup({
+          saved: readSaved(),
+          received: readReceived(),
+          settings: readSettings(),
+        });
+        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+        downloadBlob(blob, backupFilename(new Date()));
+        toast(t('backup.exported'));
+      } catch {
+        toast(t('backup.readError'));
       }
-      const ok = await confirmDialog({
-        title: '저장한 기분을 모두 삭제할까요?',
-        message: `이 기기에 저장된 기분 ${count}개가 모두 지워져요. 되돌릴 수 없어요.`,
-        confirmLabel: '전체 삭제',
-        danger: true,
-      });
-      if (!ok) return;
-      clearSaved();
-      syncControls();
-      toast('저장한 기분을 모두 지웠어요.');
-    })();
-  }, { signal });
+    },
+    { signal },
+  );
 
-  clearReceivedBtn.addEventListener('click', () => {
-    void (async () => {
-      const count = readReceived().length;
-      if (count === 0) {
-        toast('받은 기분이 없어요.');
-        return;
-      }
-      const ok = await confirmDialog({
-        title: '받은 기분을 모두 삭제할까요?',
-        message: `친구 링크로 받아 둔 기분 ${count}개가 지워져요. 되돌릴 수 없어요.`,
-        confirmLabel: '전체 삭제',
-        danger: true,
-      });
-      if (!ok) return;
-      writeReceived([]);
-      syncControls();
-      toast('받은 기분을 모두 지웠어요.');
-    })();
-  }, { signal });
+  importBtn.addEventListener('click', () => fileInput.click(), { signal });
 
-  clearAllBtn.addEventListener('click', () => {
-    void (async () => {
-      const ok = await confirmDialog({
-        title: '모든 데이터를 삭제할까요?',
-        message: '저장한 기분, 받은 기분, 마지막 작업 상태, 설정이 이 기기에서 모두 지워져요. 되돌릴 수 없어요.',
-        confirmLabel: '모든 데이터 삭제',
-        danger: true,
-      });
-      if (!ok) return;
-      if (store.state.playing) {
-        engine.stop();
-        store.setPlaying(false);
-      }
-      clearAll();
-      store.reloadFromStorage();
-      syncControls();
-      toast('모든 데이터를 지우고 처음 상태로 되돌렸어요.');
-    })();
-  }, { signal });
+  fileInput.addEventListener(
+    'change',
+    () => {
+      void (async () => {
+        const file = fileInput.files?.[0];
+        fileInput.value = '';
+        if (!file) return;
+        let parsed: ReturnType<typeof parseBackup> = null;
+        try {
+          const text = await file.text();
+          parsed = parseBackup(JSON.parse(text) as unknown);
+        } catch {
+          // 손상된 JSON → parsed는 null 유지
+        }
+        if (!parsed) {
+          toast(t('backup.invalid'));
+          return;
+        }
+        const skippedNote = parsed.skipped > 0 ? t('backup.confirmSkipped', { count: parsed.skipped }) : '';
+        const ok = await confirmDialog({
+          title: t('backup.confirmTitle'),
+          message:
+            t('backup.confirmBody', { saved: parsed.saved.length, received: parsed.received.length }) +
+            skippedNote,
+          confirmLabel: t('backup.import'),
+          cancelLabel: t('common.cancel'),
+        });
+        if (!ok) return;
+        const mergedSaved = mergeSaved(readSaved(), parsed.saved);
+        const mergedReceived = mergeReceived(readReceived(), parsed.received);
+        writeSaved(mergedSaved.list);
+        writeReceived(mergedReceived.list);
+        writeSettings(parsed.settings);
+        store.reloadFromStorage();
+        const newLocale = parsed.settings.language;
+        if (newLocale !== getLocale()) {
+          await ctx.setLanguage(newLocale);
+        } else {
+          syncControls();
+        }
+        toast(t('backup.imported', { saved: mergedSaved.added, received: mergedReceived.added }));
+      })();
+    },
+    { signal },
+  );
+
+  clearSavedBtn.addEventListener(
+    'click',
+    () => {
+      void (async () => {
+        const snapshot = readSaved();
+        if (snapshot.length === 0) {
+          toast(t('settings.noSaved'));
+          return;
+        }
+        const ok = await confirmDialog({
+          title: t('settings.clearSavedTitle'),
+          message: t('settings.clearSavedBody', { count: snapshot.length }),
+          confirmLabel: t('common.delete'),
+          cancelLabel: t('common.cancel'),
+          danger: true,
+        });
+        if (!ok) return;
+        clearSaved();
+        syncControls();
+        toast(t('save.undoClear', { count: snapshot.length }), {
+          actionLabel: t('common.undo'),
+          onAction: () => {
+            writeSaved(snapshot);
+            syncControls();
+            toast(t('list.undoRestored'));
+          },
+        });
+      })();
+    },
+    { signal },
+  );
+
+  clearReceivedBtn.addEventListener(
+    'click',
+    () => {
+      void (async () => {
+        const snapshot = readReceived();
+        if (snapshot.length === 0) {
+          toast(t('settings.noReceived'));
+          return;
+        }
+        const ok = await confirmDialog({
+          title: t('settings.clearReceivedTitle'),
+          message: t('settings.clearReceivedBody', { count: snapshot.length }),
+          confirmLabel: t('common.delete'),
+          cancelLabel: t('common.cancel'),
+          danger: true,
+        });
+        if (!ok) return;
+        writeReceived([]);
+        syncControls();
+        toast(t('save.undoClear', { count: snapshot.length }), {
+          actionLabel: t('common.undo'),
+          onAction: () => {
+            writeReceived(snapshot);
+            syncControls();
+            toast(t('list.undoRestored'));
+          },
+        });
+      })();
+    },
+    { signal },
+  );
+
+  clearAllBtn.addEventListener(
+    'click',
+    () => {
+      void (async () => {
+        const ok = await confirmDialog({
+          title: t('settings.clearAllTitle'),
+          message: t('settings.clearAllBody'),
+          confirmLabel: t('settings.clearAll'),
+          cancelLabel: t('common.cancel'),
+          danger: true,
+        });
+        if (!ok) return;
+        if (store.state.playing) {
+          engine.stop();
+          store.setPlaying(false);
+        }
+        const prevLocale = getLocale();
+        clearAll();
+        store.reloadFromStorage();
+        if (store.state.settings.language !== prevLocale) {
+          await ctx.setLanguage(store.state.settings.language);
+        } else {
+          syncControls();
+        }
+        toast(t('settings.clearedAll'));
+      })();
+    },
+    { signal },
+  );
 
   const section = el(
     'section',
@@ -149,8 +347,17 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
     el(
       'div',
       { class: 'view-head' },
-      el('button', { class: 'btn btn-ghost back-btn', attrs: { type: 'button' }, on: { click: () => ctx.navigate('#studio') } }, iconSpan('arrow-left', 18), el('span', { text: '스튜디오' })),
-      el('h1', { class: 'view-title', text: '설정' }),
+      el(
+        'button',
+        {
+          class: 'btn btn-ghost back-btn',
+          attrs: { type: 'button' },
+          on: { click: () => ctx.navigate('#studio') },
+        },
+        iconSpan('arrow-left', 18),
+        el('span', { text: t('common.back') }),
+      ),
+      el('h1', { class: 'view-title', text: t('settings.title') }),
     ),
     el(
       'div',
@@ -158,13 +365,22 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
       el(
         'section',
         { class: 'panel settings-card', attrs: { 'aria-labelledby': 'set-sound-title' } },
-        el('h2', { class: 'settings-title', attrs: { id: 'set-sound-title' }, text: '소리' }),
+        el('h2', { class: 'settings-title', attrs: { id: 'set-sound-title' }, text: t('settings.sound') }),
         el(
           'div',
           { class: 'setting' },
-          el('div', { class: 'setting-label-row' }, el('label', { class: 'setting-title', attrs: { for: 'settings-volume' }, text: '볼륨' }), volumeOut),
+          el(
+            'div',
+            { class: 'setting-label-row' },
+            el('label', {
+              class: 'setting-title',
+              attrs: { for: 'settings-volume' },
+              text: t('settings.volume'),
+            }),
+            volumeOut,
+          ),
           volumeInput,
-          el('p', { class: 'field-hint', text: '기본 60%. 아무리 올려도 출력은 부드럽게 제한돼요.' }),
+          el('p', { class: 'field-hint', text: t('settings.volumeHint') }),
         ),
         el(
           'div',
@@ -173,15 +389,24 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
             'label',
             { class: 'switch-row', attrs: { for: 'settings-pause-hidden' } },
             pauseInput,
-            el('span', { class: 'switch-text' }, el('span', { class: 'switch-title', text: '탭을 숨기면 소리 정지' }), el('span', { class: 'switch-hint', text: '다른 탭으로 가면 소리를 잠시 멈추고, 돌아오면 이어서 재생해요.' })),
+            el(
+              'span',
+              { class: 'switch-text' },
+              el('span', { class: 'switch-title', text: t('settings.pauseHidden') }),
+              el('span', { class: 'switch-hint', text: t('settings.pauseHiddenHint') }),
+            ),
           ),
         ),
         el(
           'div',
           { class: 'setting' },
-          el('p', { class: 'setting-title', text: '악기 팔레트' }),
-          el('p', { class: 'field-hint', text: '멜로디의 음색을 고릅니다. 패드·드론·노이즈는 그대로예요.' }),
-          el('div', { class: 'radio-list', attrs: { role: 'radiogroup', 'aria-label': '악기 팔레트' } }, instrumentRows),
+          el('p', { class: 'setting-title', text: t('settings.instrument') }),
+          el('p', { class: 'field-hint', text: t('settings.instrumentHint') }),
+          el(
+            'div',
+            { class: 'radio-list', attrs: { role: 'radiogroup', 'aria-label': t('settings.instrument') } },
+            instrumentRows,
+          ),
         ),
         el(
           'div',
@@ -189,15 +414,22 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
           el(
             'label',
             { class: 'switch-row', attrs: { for: 'settings-sound-default' } },
-            el('input', { attrs: { id: 'settings-sound-default', type: 'checkbox', checked: true, disabled: true } }),
-            el('span', { class: 'switch-text' }, el('span', { class: 'switch-title', text: '소리 기본 꺼짐 유지' }), el('span', { class: 'switch-hint', text: '자동 재생은 항상 꺼져 있어요. 소리는 ‘기분 듣기’를 눌러야 시작돼요.' })),
+            el('input', {
+              attrs: { id: 'settings-sound-default', type: 'checkbox', checked: true, disabled: true },
+            }),
+            el(
+              'span',
+              { class: 'switch-text' },
+              el('span', { class: 'switch-title', text: t('settings.soundDefault') }),
+              el('span', { class: 'switch-hint', text: t('settings.soundDefaultHint') }),
+            ),
           ),
         ),
       ),
       el(
         'section',
         { class: 'panel settings-card', attrs: { 'aria-labelledby': 'set-screen-title' } },
-        el('h2', { class: 'settings-title', attrs: { id: 'set-screen-title' }, text: '화면' }),
+        el('h2', { class: 'settings-title', attrs: { id: 'set-screen-title' }, text: t('settings.screen') }),
         el(
           'div',
           { class: 'setting' },
@@ -205,18 +437,23 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
             'label',
             { class: 'switch-row', attrs: { for: 'settings-reduced-motion' } },
             reducedInput,
-            el('span', { class: 'switch-text' }, el('span', { class: 'switch-title', text: '모션 줄이기' }), el('span', { class: 'switch-hint', text: '비·눈·구름·별 반짝임·들풀 흔들림을 멈추고 정적인 장면만 보여 줘요. 프리셋도 바로 이동해요.' })),
+            el(
+              'span',
+              { class: 'switch-text' },
+              el('span', { class: 'switch-title', text: t('settings.reducedMotion') }),
+              el('span', { class: 'switch-hint', text: t('settings.reducedMotionHint') }),
+            ),
           ),
           reducedHint,
         ),
         el(
           'div',
           { class: 'setting' },
-          el('p', { class: 'setting-title', text: '화질' }),
-          el('p', { class: 'field-hint', text: '저화질은 해상도와 입자 수를 줄여 느린 기기에서도 부드럽게 그려요. 60프레임 평균이 28ms를 넘으면 자동으로 낮춰요.' }),
+          el('p', { class: 'setting-title', text: t('settings.quality') }),
+          el('p', { class: 'field-hint', text: t('settings.qualityHint') }),
           el(
             'div',
-            { class: 'segmented', attrs: { role: 'group', 'aria-label': '화질' } },
+            { class: 'segmented', attrs: { role: 'group', 'aria-label': t('settings.quality') } },
             qualityButtons.get('high')!,
             qualityButtons.get('low')!,
           ),
@@ -228,33 +465,87 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
             'label',
             { class: 'switch-row', attrs: { for: 'settings-card-date' } },
             dateInput,
-            el('span', { class: 'switch-text' }, el('span', { class: 'switch-title', text: '기분 카드에 날짜 표시' }), el('span', { class: 'switch-hint', text: '카드 PNG 아래에 오늘 날짜를 적어요.' })),
+            el(
+              'span',
+              { class: 'switch-text' },
+              el('span', { class: 'switch-title', text: t('settings.showDate') }),
+              el('span', { class: 'switch-hint', text: t('settings.showDateHint') }),
+            ),
           ),
+        ),
+        el(
+          'div',
+          { class: 'setting' },
+          el('label', {
+            class: 'setting-title',
+            attrs: { for: 'settings-language' },
+            text: t('settings.language'),
+          }),
+          languageSelect,
+          el('p', { class: 'field-hint' }, `${t('settings.languageHint')} ${t('settings.teacherNote')}`),
         ),
       ),
       el(
         'section',
         { class: 'panel settings-card', attrs: { 'aria-labelledby': 'set-data-title' } },
-        el('h2', { class: 'settings-title', attrs: { id: 'set-data-title' }, text: '데이터' }),
-        el('p', { class: 'field-hint', text: '계정도 서버도 없어요. 기분과 메모는 이 브라우저에만 저장돼요.' }),
+        el('h2', { class: 'settings-title', attrs: { id: 'set-data-title' }, text: t('settings.data') }),
+        el('p', { class: 'field-hint', text: t('settings.dataHint') }),
+        el('p', { class: 'field-hint', text: t('settings.backupHint') }),
+        el('div', { class: 'settings-buttons' }, exportBtn, importBtn),
+        fileInput,
         el('div', { class: 'settings-buttons' }, clearSavedBtn, clearReceivedBtn, clearAllBtn),
       ),
       el(
         'section',
         { class: 'panel settings-card', attrs: { 'aria-labelledby': 'set-help-title' } },
-        el('h2', { class: 'settings-title', attrs: { id: 'set-help-title' }, text: '도움말 · 안내' }),
+        el('h2', { class: 'settings-title', attrs: { id: 'set-help-title' }, text: t('settings.help') }),
         el(
           'div',
           { class: 'settings-buttons' },
-          el('button', { class: 'btn btn-soft', attrs: { type: 'button' }, on: { click: () => ctx.openHelp() } }, iconSpan('help', 16), el('span', { text: '도움말 열기' })),
-          el('button', { class: 'btn btn-soft', attrs: { type: 'button' }, on: { click: () => ctx.openUpdates() } }, iconSpan('book', 16), el('span', { text: '업데이트 내역' })),
-          el('a', { class: 'btn btn-soft', attrs: { href: '#teacher' } }, iconSpan('book', 16), el('span', { text: '교사 활동 카드' })),
-          el('a', { class: 'btn btn-soft', attrs: { href: '#calendar' } }, iconSpan('calendar', 16), el('span', { text: '기분 달력' })),
+          el(
+            'button',
+            { class: 'btn btn-soft', attrs: { type: 'button' }, on: { click: () => ctx.openHelp() } },
+            iconSpan('help', 16),
+            el('span', { text: t('settings.openHelp') }),
+          ),
+          el(
+            'button',
+            { class: 'btn btn-soft', attrs: { type: 'button' }, on: { click: () => ctx.openUpdates() } },
+            iconSpan('book', 16),
+            el('span', { text: t('settings.openUpdates') }),
+          ),
+          el(
+            'a',
+            { class: 'btn btn-soft', attrs: { href: '#teacher' } },
+            iconSpan('book', 16),
+            el('span', { text: t('settings.teacherCard') }),
+          ),
+          el(
+            'a',
+            { class: 'btn btn-soft', attrs: { href: '#classroom' } },
+            iconSpan('grid', 16),
+            el('span', { text: t('settings.classroom') }),
+          ),
+          el(
+            'a',
+            { class: 'btn btn-soft', attrs: { href: '#radio' } },
+            iconSpan('radio', 16),
+            el('span', { text: t('settings.radio') }),
+          ),
+          el(
+            'a',
+            { class: 'btn btn-soft', attrs: { href: '#calendar' } },
+            iconSpan('calendar', 16),
+            el('span', { text: t('settings.calendar') }),
+          ),
+          el(
+            'a',
+            { class: 'btn btn-soft', attrs: { href: '#about' } },
+            iconSpan('lock', 16),
+            el('span', { text: t('settings.about') }),
+          ),
         ),
-        el('p', {
-          class: 'field-hint disclaimer-note',
-          text: '재미와 표현을 위한 기분 놀이 · 의학적 진단이나 치료가 아니에요. 공유 링크에는 슬라이더 값과 시드만 담기고 메모·고정 이름·저장 목록은 담기지 않아요.',
-        }),
+        el('p', { class: 'field-hint disclaimer-note', text: t('settings.disclaimerNote') }),
       ),
     ),
   );
@@ -265,20 +556,23 @@ export function renderSettingsView(root: HTMLElement, ctx: ViewContext): () => v
     if (document.activeElement !== volumeInput) volumeInput.value = String(s.volume);
     volumeInput.style.setProperty('--val', `${s.volume}%`);
     volumeOut.textContent = String(s.volume);
-    volumeInput.setAttribute('aria-valuetext', `볼륨 ${s.volume}`);
+    volumeInput.setAttribute('aria-valuetext', t('settings.volumeAria', { value: s.volume }));
 
     pauseInput.checked = s.pauseWhenHidden;
     reducedInput.checked = s.reducedMotion;
     dateInput.checked = s.showDateOnCard;
     for (const [id, input] of instrumentInputs) input.checked = s.instrument === id;
     for (const [q, btn] of qualityButtons) btn.setAttribute('aria-pressed', String(s.quality === q));
+    languageSelect.value = s.language;
 
-    reducedHint.textContent = store.state.systemReducedMotion
-      ? '이 기기의 ‘동작 줄이기’ 설정이 켜져 있어 모션이 항상 줄어든 상태예요.'
-      : '';
+    reducedHint.textContent = store.state.systemReducedMotion ? t('settings.systemReduced') : '';
 
-    clearSavedBtn.querySelector('span:last-child')!.textContent = `저장한 기분 전체 삭제 (${readSaved().length}개)`;
-    clearReceivedBtn.querySelector('span:last-child')!.textContent = `받은 기분 전체 삭제 (${readReceived().length}개)`;
+    clearSavedBtn.querySelector('span:last-child')!.textContent = t('settings.clearSaved', {
+      count: readSaved().length,
+    });
+    clearReceivedBtn.querySelector('span:last-child')!.textContent = t('settings.clearReceived', {
+      count: readReceived().length,
+    });
   };
 
   const unsubscribe = store.subscribe(() => syncControls());

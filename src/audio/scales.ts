@@ -1,3 +1,4 @@
+import { hashSeed } from '../domain/rng';
 import type { KeyId } from '../domain/types';
 
 export interface ChordDef {
@@ -13,7 +14,7 @@ export interface KeyDef {
   tonicMidi: number;
   scale: number[]; // 조성 근음 기준 반음 7개
   pentatonic: number[]; // 멜로디에 쓰는 음계 도(0~6)
-  chords: ChordDef[]; // 4개 코드 순환
+  chords: ChordDef[]; // 4개 코드
 }
 
 interface RawKey {
@@ -136,18 +137,82 @@ export function degreeToMidi(key: KeyId, degree: number, baseShift = 0): number 
   return def.tonicMidi + baseShift + 12 * octave + def.scale[idx]!;
 }
 
+/** 멜로디 음계 도 → 안전한 음역(55~86)의 MIDI 번호. */
+export function melodyMidiFromDegree(key: KeyId, degree: number, melodyRegister: number): number {
+  let midi = degreeToMidi(key, degree, 12 + melodyRegister);
+  while (midi > 86) midi -= 12;
+  while (midi < 55) midi += 12;
+  return midi;
+}
+
 /** 조성의 7음 주파수(기본 옥타브 = 근음 기준, octaveShift로 12반음 단위 이동). */
 export function scaleFrequencies(key: KeyId, octaveShift = 0): number[] {
   const def = KEY_DEFS[key];
   return def.scale.map((semi) => noteFreq(def.tonicMidi + 12 * octaveShift + semi));
 }
 
-/** 4코드 순환 중 bar번째 코드의 패드 MIDI 노트(3음). */
+/** 8마디 프레이즈의 코드 진행. 0~3마디는 기본(I–vi–IV–V 계열), 4~7마디는 시드로 고른 변주. */
+const PHRASE_PATTERNS: readonly (readonly number[])[] = [
+  [0, 2, 3, 1],
+  [0, 1, 3, 2],
+  [0, 3, 2, 1],
+];
+
+export function chordIndexForBar(bar: number, seed = 0): number {
+  const b = ((Math.floor(bar) % 8) + 8) % 8;
+  if (b < 4) return b;
+  const pattern = PHRASE_PATTERNS[hashSeed(seed, 'phrase') % PHRASE_PATTERNS.length]!;
+  return pattern[b - 4]!;
+}
+
+/** bar번째 마디의 코드(프레이즈 변주 포함). */
+export function chordAt(key: KeyId, bar: number, seed = 0): ChordDef {
+  const def = KEY_DEFS[key];
+  return def.chords[chordIndexForBar(bar, seed)]!;
+}
+
+/** 코드의 근음 위치 MIDI 노트(기존 4마디 순환과 호환). */
 export function chordMidi(key: KeyId, bar: number, padOctaveShift = 0): number[] {
   const def = KEY_DEFS[key];
   const chord = def.chords[((bar % def.chords.length) + def.chords.length) % def.chords.length]!;
+  return chordMidiOf(def, chord, padOctaveShift);
+}
+
+function chordMidiOf(def: KeyDef, chord: ChordDef, padOctaveShift = 0): number[] {
   const root = def.tonicMidi + chord.rootOffset + 12 * padOctaveShift;
   return chord.intervals.map((interval) => root + interval);
+}
+
+function inversion(root: number, intervals: number[], inv: number): number[] {
+  const notes = intervals.map((i) => root + i);
+  for (let k = 0; k < inv; k += 1) notes[k] = notes[k]! + 12;
+  return notes.sort((a, b) => a - b);
+}
+
+/**
+ * 보이스 리딩을 고려한 코드 전위. 직전 마디 코드(근음 위치)와 음별 이동 합이 가장 작은
+ * 전위(근음·1전위·2전위)를 고른다. 같은 (조성·마디·시드)에는 항상 같은 결과.
+ */
+export function chordVoicing(key: KeyId, bar: number, seed = 0, padOctaveShift = 0): number[] {
+  const def = KEY_DEFS[key];
+  const cur = chordAt(key, bar, seed);
+  const prev = chordAt(key, bar - 1, seed);
+  const prevNotes = chordMidiOf(def, prev, padOctaveShift).sort((a, b) => a - b);
+  const root = def.tonicMidi + cur.rootOffset + 12 * padOctaveShift;
+
+  let best = inversion(root, cur.intervals, 0);
+  let bestCost = Number.POSITIVE_INFINITY;
+  for (let inv = 0; inv < cur.intervals.length; inv += 1) {
+    const candidate = inversion(root, cur.intervals, inv);
+    if (candidate[0]! < 48 || candidate[candidate.length - 1]! > 90) continue;
+    let cost = 0;
+    for (let i = 0; i < candidate.length; i += 1) cost += Math.abs(candidate[i]! - prevNotes[i]!);
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 /** 저역 드론 MIDI — 항상 55~110Hz 범위. */

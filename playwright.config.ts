@@ -19,11 +19,22 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: /cross-browser\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1360, height: 900 } },
+    },
+    {
+      name: 'firefox',
+      testMatch: /cross-browser\.spec\.ts/,
+      use: { ...devices['Desktop Firefox'], viewport: { width: 1360, height: 900 } },
+    },
+    {
+      name: 'webkit',
+      testMatch: /cross-browser\.spec\.ts/,
+      use: { ...devices['Desktop Safari'], viewport: { width: 1360, height: 900 } },
     },
   ],
   webServer: {
-    command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
+    command: `npm run build && npm run preview -- --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,

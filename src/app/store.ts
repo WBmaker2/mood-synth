@@ -1,20 +1,9 @@
 import { moodName, sanitizeMoodName, sanitizeNote } from '../domain/name';
-import {
-  PRESETS,
-  clampAxis,
-  clampSeed,
-  defaultRecipe,
-  normalizeRecipe,
-} from '../domain/recipe';
+import { PRESETS, clampAxis, clampSeed, defaultRecipe, normalizeRecipe } from '../domain/recipe';
 import { randomSeed } from '../domain/rng';
+import { getLocale } from '../i18n';
 import type { AxisKey, MoodRecipe, PresetId, Settings } from '../domain/types';
-import {
-  normalizeSettings,
-  readCurrent,
-  readSettings,
-  writeCurrent,
-  writeSettings,
-} from '../storage/local';
+import { normalizeSettings, readCurrent, readSettings, writeCurrent, writeSettings } from '../storage/local';
 
 export interface AppState {
   recipe: MoodRecipe;
@@ -46,7 +35,7 @@ type Listener = (state: AppState, prev: AppState) => void;
 export function createInitialState(opts: StoreOptions = {}): AppState {
   const storage = opts.storage;
   const settings = readSettings(storage);
-  const current = readCurrent(moodName, storage);
+  const current = readCurrent((recipe) => moodName(recipe, getLocale()), storage);
   const systemReducedMotion = opts.systemReducedMotion ?? false;
   const recipe: MoodRecipe = current
     ? {
@@ -59,7 +48,7 @@ export function createInitialState(opts: StoreOptions = {}): AppState {
     : defaultRecipe();
   return {
     recipe,
-    name: current ? current.name : moodName(recipe),
+    name: current ? current.name : moodName(recipe, getLocale()),
     nameLocked: current ? current.nameLocked : false,
     note: current ? current.note : '',
     settings,
@@ -123,7 +112,7 @@ export class AppStore {
         patch.brightness !== undefined ? clampAxis(patch.brightness, prev.brightness) : prev.brightness,
       weight: patch.weight !== undefined ? clampAxis(patch.weight, prev.weight) : prev.weight,
     };
-    const name = this.state.nameLocked ? this.state.name : moodName(recipe);
+    const name = this.state.nameLocked ? this.state.name : moodName(recipe, getLocale());
     this.commit({ recipe, name }, 'current');
   }
 
@@ -139,7 +128,10 @@ export class AppStore {
 
   setSeed(seed: number): void {
     const recipe = { ...this.state.recipe, seed: clampSeed(seed, this.state.recipe.seed) };
-    this.commit({ recipe, name: this.state.nameLocked ? this.state.name : moodName(recipe) }, 'current');
+    this.commit(
+      { recipe, name: this.state.nameLocked ? this.state.name : moodName(recipe, getLocale()) },
+      'current',
+    );
   }
 
   /** `새 변주`: 축 값은 그대로 두고 시드만 새로 뽑는다. 이름은 바뀌지 않는다. */
@@ -162,7 +154,7 @@ export class AppStore {
   }
 
   resetName(): void {
-    this.commit({ name: moodName(this.state.recipe), nameLocked: false }, 'current');
+    this.commit({ name: moodName(this.state.recipe, getLocale()), nameLocked: false }, 'current');
   }
 
   setNote(raw: string): void {
@@ -206,12 +198,28 @@ export class AppStore {
     this.commit(
       {
         recipe,
-        name: locked && custom ? custom : moodName(recipe),
+        name: locked && custom ? custom : moodName(recipe, getLocale()),
         nameLocked: locked && custom.length > 0,
         note: sanitizeNote(input.note ?? ''),
       },
       'current',
     );
+  }
+
+  /** 언어가 바뀌었을 때 자동 이름만 새 언어로 다시 계산한다(고정한 이름은 유지). */
+  refreshAutoName(): void {
+    if (this.state.nameLocked) return;
+    const name = moodName(this.state.recipe, getLocale());
+    if (name !== this.state.name) this.commit({ name }, 'current');
+  }
+
+  /** 다른 탭에서 설정이 바뀌었을 때(storage 이벤트) 이 탭의 설정을 다시 읽는다. */
+  syncSettingsFromStorage(): void {
+    const settings = readSettings(this.storage);
+    this.commit({
+      settings,
+      reducedMotion: settings.reducedMotion || this.state.systemReducedMotion,
+    });
   }
 
   /** 전체 삭제 뒤 저장소에서 처음 상태를 다시 읽는다. */

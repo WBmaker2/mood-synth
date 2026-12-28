@@ -1,19 +1,23 @@
 import type { ViewContext } from '../app/context';
 import { MAX_SAVED } from '../domain/recipe';
 import type { ReceivedMood } from '../domain/types';
+import { formatShortDate } from '../i18n/format';
+import { getLocale, t } from '../i18n';
 import { readReceived, writeReceived } from '../storage/local';
-import { sceneGradient, weatherLabel, weatherOf } from '../visual/palette';
-import { clear, el, fmtDateShort, iconSpan, toast } from './dom';
+import { weatherLabel, weatherOf } from '../visual/palette';
+import { clear, el, iconSpan, toast } from './dom';
 import { confirmDialog } from './modal';
+import { moodThumb } from './thumb';
 
 function sortedReceived(): ReceivedMood[] {
   return readReceived().sort((a, b) => b.receivedAt - a.receivedAt);
 }
 
-/** 받은 기분 보관함: 친구 링크로 받은 기분을 이 기기에만 모아 비교한다. */
+/** 받은 기분 보관함: 친구 링크로 받은 기분을 이 기기에만 모아 비교한다(삭제 실행 취소 지원). */
 export function renderReceivedView(root: HTMLElement, ctx: ViewContext): () => void {
   const ac = new AbortController();
   const { signal } = ac;
+  const locale = getLocale();
   const titleCount = el('span', { class: 'view-count' });
   const content = el('div', { class: 'list-content' });
 
@@ -23,16 +27,31 @@ export function renderReceivedView(root: HTMLElement, ctx: ViewContext): () => v
     el(
       'div',
       { class: 'view-head' },
-      el('button', { class: 'btn btn-ghost back-btn', attrs: { type: 'button' } }, iconSpan('arrow-left', 18), el('span', { text: '스튜디오' })),
-      el('h1', { class: 'view-title' }, '받은 기분 ', titleCount),
+      el(
+        'button',
+        { class: 'btn btn-ghost back-btn', attrs: { type: 'button' } },
+        iconSpan('arrow-left', 18),
+        el('span', { text: t('common.back') }),
+      ),
+      el('h1', { class: 'view-title' }, `${t('received.title')} `, titleCount),
       el(
         'nav',
-        { class: 'head-links', attrs: { 'aria-label': '다른 보기' } },
-        el('a', { class: 'subnav-link', attrs: { href: '#list' } }, iconSpan('list', 16), el('span', { text: '저장한 기분' })),
-        el('a', { class: 'subnav-link', attrs: { href: '#calendar' } }, iconSpan('calendar', 16), el('span', { text: '기분 달력' })),
+        { class: 'head-links', attrs: { 'aria-label': t('list.subnavLabel') } },
+        el(
+          'a',
+          { class: 'subnav-link', attrs: { href: '#list' } },
+          iconSpan('list', 16),
+          el('span', { text: t('list.title') }),
+        ),
+        el(
+          'a',
+          { class: 'subnav-link', attrs: { href: '#calendar' } },
+          iconSpan('calendar', 16),
+          el('span', { text: t('list.subCalendar') }),
+        ),
       ),
     ),
-    el('p', { class: 'view-lead', text: '친구 링크로 받은 기분이 이 기기에만 모여요. 메모는 링크로 오지 않아요.' }),
+    el('p', { class: 'view-lead', text: t('received.lead') }),
     content,
   );
   root.replaceChildren(section);
@@ -48,31 +67,38 @@ export function renderReceivedView(root: HTMLElement, ctx: ViewContext): () => v
           'div',
           { class: 'empty-state panel' },
           el('div', { class: 'empty-icon', attrs: { 'aria-hidden': 'true' } }, iconSpan('heart', 30)),
-          el('h2', { text: '아직 받은 기분이 없어요' }),
-          el('p', { text: '친구가 보내 준 무드 신스 링크를 열면 그 기분이 여기에 차곡차곡 모여요.' }),
+          el('h2', { text: t('received.emptyTitle') }),
+          el('p', { text: t('received.emptyBody') }),
           el(
             'button',
-            { class: 'btn btn-primary btn-pulse', attrs: { type: 'button' }, on: { click: () => ctx.navigate('#studio') } },
-            el('span', { text: '내 기분 만들기' }),
+            {
+              class: 'btn btn-primary btn-pulse',
+              attrs: { type: 'button' },
+              on: { click: () => ctx.navigate('#studio') },
+            },
+            el('span', { text: t('received.emptyCta') }),
           ),
         ),
       );
       return;
     }
 
-    const grid = el('div', { class: 'mood-grid' });
-    for (const mood of list) {
-      const thumb = el('div', { class: 'mood-thumb', attrs: { 'aria-hidden': 'true' } });
-      thumb.style.setProperty('background', sceneGradient(mood.recipe));
-      grid.appendChild(
+    const grid = el(
+      'div',
+      { class: 'mood-grid' },
+      list.map((mood) =>
         el(
           'article',
           { class: 'mood-tile panel' },
           el(
             'div',
             { class: 'mood-thumb-wrap' },
-            thumb,
-            el('span', { class: 'mood-chip', attrs: { 'aria-hidden': 'true' }, text: weatherLabel(weatherOf(mood.recipe)) }),
+            moodThumb(mood.recipe),
+            el('span', {
+              class: 'mood-chip',
+              attrs: { 'aria-hidden': 'true' },
+              text: weatherLabel(weatherOf(mood.recipe), locale),
+            }),
           ),
           el(
             'div',
@@ -81,7 +107,7 @@ export function renderReceivedView(root: HTMLElement, ctx: ViewContext): () => v
               'div',
               { class: 'mood-tile-head' },
               el('h2', { class: 'mood-tile-name', text: mood.name }),
-              el('span', { class: 'mood-tile-date', text: fmtDateShort(mood.receivedAt) }),
+              el('span', { class: 'mood-tile-date', text: formatShortDate(locale, mood.receivedAt) }),
             ),
             el('p', { class: 'mood-tile-code', text: mood.code }),
             el(
@@ -89,21 +115,29 @@ export function renderReceivedView(root: HTMLElement, ctx: ViewContext): () => v
               { class: 'mood-tile-actions' },
               el(
                 'button',
-                { class: 'btn btn-secondary btn-small', attrs: { type: 'button' }, dataset: { action: 'open', id: mood.id } },
+                {
+                  class: 'btn btn-secondary btn-small',
+                  attrs: { type: 'button' },
+                  dataset: { action: 'open', id: mood.id },
+                },
                 iconSpan('refresh', 15),
-                el('span', { text: '스튜디오에서 열기' }),
+                el('span', { text: t('received.openStudio') }),
               ),
               el(
                 'button',
-                { class: 'btn btn-ghost btn-small', attrs: { type: 'button' }, dataset: { action: 'delete', id: mood.id } },
+                {
+                  class: 'btn btn-ghost btn-small',
+                  attrs: { type: 'button' },
+                  dataset: { action: 'delete', id: mood.id },
+                },
                 iconSpan('trash', 15),
-                el('span', { text: '삭제' }),
+                el('span', { text: t('common.delete') }),
               ),
             ),
           ),
         ),
-      );
-    }
+      ),
+    );
     content.appendChild(grid);
     content.appendChild(
       el(
@@ -113,7 +147,7 @@ export function renderReceivedView(root: HTMLElement, ctx: ViewContext): () => v
           'button',
           { class: 'btn btn-danger btn-small', attrs: { type: 'button' }, dataset: { action: 'clear-all' } },
           iconSpan('trash', 15),
-          el('span', { text: `받은 기분 전체 삭제 (${list.length}개)` }),
+          el('span', { text: t('received.clearAll', { count: list.length }) }),
         ),
       ),
     );
@@ -130,33 +164,50 @@ export function renderReceivedView(root: HTMLElement, ctx: ViewContext): () => v
   };
 
   const deleteMood = async (id: string): Promise<void> => {
-    const mood = readReceived().find((m) => m.id === id);
+    const snapshot = readReceived();
+    const mood = snapshot.find((m) => m.id === id);
     if (!mood) return;
     const ok = await confirmDialog({
-      title: '받은 기분을 삭제할까요?',
-      message: `‘${mood.name}’을(를) 받은 기분 보관함에서 지워요.`,
-      confirmLabel: '삭제',
+      title: t('received.deleteTitle'),
+      message: t('received.deleteBody', { name: mood.name }),
+      confirmLabel: t('common.delete'),
+      cancelLabel: t('common.cancel'),
       danger: true,
     });
     if (!ok) return;
-    writeReceived(readReceived().filter((m) => m.id !== id));
+    writeReceived(snapshot.filter((m) => m.id !== id));
     refresh();
-    toast('받은 기분을 지웠어요.');
+    toast(t('save.undoDelete', { name: mood.name }), {
+      actionLabel: t('common.undo'),
+      onAction: () => {
+        writeReceived(snapshot);
+        refresh();
+        toast(t('list.undoRestored'));
+      },
+    });
   };
 
   const clearAll = async (): Promise<void> => {
-    const count = readReceived().length;
-    if (count === 0) return;
+    const snapshot = readReceived();
+    if (snapshot.length === 0) return;
     const ok = await confirmDialog({
-      title: '받은 기분을 모두 삭제할까요?',
-      message: `받은 기분 ${count}개가 모두 지워져요. 되돌릴 수 없어요.`,
-      confirmLabel: '전체 삭제',
+      title: t('received.clearTitle'),
+      message: t('received.clearBody', { count: snapshot.length }),
+      confirmLabel: t('common.delete'),
+      cancelLabel: t('common.cancel'),
       danger: true,
     });
     if (!ok) return;
     writeReceived([]);
     refresh();
-    toast('받은 기분을 모두 지웠어요.');
+    toast(t('save.undoClear', { count: snapshot.length }), {
+      actionLabel: t('common.undo'),
+      onAction: () => {
+        writeReceived(snapshot);
+        refresh();
+        toast(t('list.undoRestored'));
+      },
+    });
   };
 
   section.addEventListener(

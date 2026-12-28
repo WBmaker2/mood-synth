@@ -22,7 +22,10 @@ describe('내보내기 파일 이름', () => {
 
 describe('WAV 인코더(순수 함수)', () => {
   it('RIFF/WAVE 헤더와 16비트 PCM 데이터를 만든다', async () => {
-    const blob = encodeWavFromChannels([new Float32Array([0, 1, -1, 0.5]), new Float32Array([0, 0, 0, -0.5])], 8000);
+    const blob = encodeWavFromChannels(
+      [new Float32Array([0, 1, -1, 0.5]), new Float32Array([0, 0, 0, -0.5])],
+      8000,
+    );
     expect(blob.type).toBe('audio/wav');
     expect(blob.size).toBe(44 + 4 * 2 * 2);
     const view = new DataView(await blob.arrayBuffer());

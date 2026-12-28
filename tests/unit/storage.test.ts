@@ -2,17 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { moodName } from '../../src/domain/name';
 import {
   DEFAULT_SETTINGS,
+  SCHEMA_VERSION,
   STORAGE_KEYS,
+  appendBreathLog,
   appendReceived,
   clearAll,
   clearSaved,
   normalizeCurrent,
   normalizeSavedMood,
   normalizeSettings,
+  readBreathLog,
   readCurrent,
   readReceived,
   readSaved,
   readSettings,
+  isOnboarded,
+  migrateStorage,
+  setOnboarded,
+  writeBreathLog,
   writeCurrent,
   writeReceived,
   writeSaved,
@@ -78,7 +85,13 @@ describe('저장소: saved', () => {
         null,
         'junk',
         { id: 'no-recipe' },
-        { id: 'ok', createdAt: 5, recipe: { energy: 999, temperature: -10, brightness: 50, weight: 'x', seed: 70000 }, name: '', note: 'n'.repeat(80) },
+        {
+          id: 'ok',
+          createdAt: 5,
+          recipe: { energy: 999, temperature: -10, brightness: 50, weight: 'x', seed: 70000 },
+          name: '',
+          note: 'n'.repeat(80),
+        },
       ]),
     );
     const list = readSaved(s);
@@ -125,12 +138,16 @@ describe('저장소: settings', () => {
       showDateOnCard: true,
       soundOnByDefault: false,
       instrument: 'musicbox',
+      language: 'ko',
     });
   });
 
   it('쓰고 읽으면 유지된다', () => {
     const s = new MemoryStorage();
-    writeSettings({ ...DEFAULT_SETTINGS, volume: 25, reducedMotion: true, quality: 'low', instrument: 'epiano' }, s);
+    writeSettings(
+      { ...DEFAULT_SETTINGS, volume: 25, reducedMotion: true, quality: 'low', instrument: 'epiano' },
+      s,
+    );
     const read = readSettings(s);
     expect(read.volume).toBe(25);
     expect(read.reducedMotion).toBe(true);
@@ -145,7 +162,13 @@ describe('저장소: settings', () => {
 
     s.setItem(
       STORAGE_KEYS.settings,
-      JSON.stringify({ volume: 999, pauseWhenHidden: 'yes', quality: 'ultra', instrument: 'guitar', soundOnByDefault: true }),
+      JSON.stringify({
+        volume: 999,
+        pauseWhenHidden: 'yes',
+        quality: 'ultra',
+        instrument: 'guitar',
+        soundOnByDefault: true,
+      }),
     );
     const read = readSettings(s);
     expect(read.volume).toBe(100);
@@ -193,7 +216,10 @@ describe('저장소: current', () => {
   });
 
   it('nameLocked가 빠진 예전 데이터도 받아들인다', () => {
-    const loaded = normalizeCurrent({ energy: 60, temperature: 40, brightness: 35, weight: 70, seed: 5, name: '예전 이름', note: '' }, moodName);
+    const loaded = normalizeCurrent(
+      { energy: 60, temperature: 40, brightness: 35, weight: 70, seed: 5, name: '예전 이름', note: '' },
+      moodName,
+    );
     expect(loaded!.nameLocked).toBe(false);
     expect(loaded!.name).toBe(moodName({ energy: 60, temperature: 40, brightness: 35, weight: 70, seed: 5 }));
   });
@@ -201,7 +227,13 @@ describe('저장소: current', () => {
 
 describe('저장소: received', () => {
   function received(i: number): ReceivedMood {
-    return { id: `r${i}`, code: `#m=1.60.40.35.70.${i.toString(36)}`, receivedAt: 5000 + i, recipe, name: '축축한 새벽' };
+    return {
+      id: `r${i}`,
+      code: `#m=1.60.40.35.70.${i.toString(36)}`,
+      receivedAt: 5000 + i,
+      recipe,
+      name: '축축한 새벽',
+    };
   }
 
   it('같은 코드는 하나만 유지하고 최신이 앞에 온다', () => {
@@ -252,5 +284,87 @@ describe('저장소: 전체 삭제', () => {
     expect(readCurrent(moodName, null)).toBeNull();
     expect(() => writeSaved([], null)).not.toThrow();
     expect(() => writeSettings(DEFAULT_SETTINGS, null)).not.toThrow();
+  });
+});
+
+describe('저장소 v1.1: 스키마 마이그레이션·호흡 기록·온보딩', () => {
+  it('v1 설정(언어 없음)을 읽으면 언어가 ko로 보정된다', () => {
+    const s = new MemoryStorage();
+    s.setItem(
+      STORAGE_KEYS.settings,
+      JSON.stringify({ volume: 70, pauseWhenHidden: true, instrument: 'epiano' }),
+    );
+    expect(readSettings(s).language).toBe('ko');
+    expect(readSettings(s).volume).toBe(70);
+    expect(normalizeSettings({ language: 'fr' }).language).toBe('ko');
+    expect(normalizeSettings({ language: 'ja' }).language).toBe('ja');
+  });
+
+  it('migrateStorage는 스키마 표시가 없으면 정규화해 다시 쓰고 2로 표시한다', () => {
+    const s = new MemoryStorage();
+    s.setItem(
+      STORAGE_KEYS.saved,
+      JSON.stringify([
+        {
+          id: 'a',
+          createdAt: 10,
+          recipe: { energy: 999, temperature: 20, brightness: 30, weight: 40, seed: 5 },
+          name: '테스트',
+          note: '메모',
+        },
+      ]),
+    );
+    s.setItem(STORAGE_KEYS.settings, JSON.stringify({ volume: 300 }));
+    s.setItem(
+      STORAGE_KEYS.current,
+      JSON.stringify({
+        energy: 50,
+        temperature: 50,
+        brightness: 50,
+        weight: 50,
+        seed: 9,
+        name: '이름',
+        note: '',
+        nameLocked: false,
+      }),
+    );
+    expect(migrateStorage(s)).toBe(true);
+    expect(s.getItem(STORAGE_KEYS.schema)).toBe(String(SCHEMA_VERSION));
+    expect(readSaved(s)[0]!.recipe.energy).toBe(100);
+    expect(readSettings(s).volume).toBe(100);
+    expect(readSettings(s).language).toBe('ko');
+    expect(readCurrent(moodName, s)!.seed).toBe(9);
+    expect(migrateStorage(s)).toBe(false);
+  });
+
+  it('호흡 기록: 최신순 최대 20개, 메모는 60자로 제한', () => {
+    let list = readBreathLog(null);
+    expect(list).toEqual([]);
+    for (let i = 0; i < 25; i += 1) {
+      list = appendBreathLog(list, {
+        at: 1000 + i,
+        pattern: i % 2 === 0 ? '4-6' : 'box',
+        seconds: 30 + i,
+        note: '가'.repeat(80),
+      });
+    }
+    expect(list).toHaveLength(20);
+    expect(list[0]!.at).toBe(1024);
+    const s = new MemoryStorage();
+    writeBreathLog(list, s);
+    const loaded = readBreathLog(s);
+    expect(loaded).toHaveLength(20);
+    expect(Array.from(loaded[0]!.note)).toHaveLength(60);
+    s.setItem(STORAGE_KEYS.breathLog, 'not json');
+    expect(readBreathLog(s)).toEqual([]);
+  });
+
+  it('온보딩 플래그 읽기/쓰기', () => {
+    const s = new MemoryStorage();
+    expect(isOnboarded(s)).toBe(false);
+    setOnboarded(true, s);
+    expect(isOnboarded(s)).toBe(true);
+    setOnboarded(false, s);
+    expect(isOnboarded(s)).toBe(false);
   });
 });

@@ -44,6 +44,8 @@ export interface RecordOptions {
   canvas: HTMLCanvasElement;
   audioStream?: MediaStream | null;
   fps?: number;
+  videoBitsPerSecond?: number;
+  audioBitsPerSecond?: number;
   durationSec?: number;
   countdownSec?: number;
   onPhase?: (phase: RecordPhase, remaining: number) => void;
@@ -84,6 +86,8 @@ export class MoodVideoRecorder {
       audioStream = null,
       fps = 30,
       durationSec = 15,
+      videoBitsPerSecond = 4_000_000,
+      audioBitsPerSecond = 128_000,
       countdownSec = 3,
       onPhase,
       signal,
@@ -111,8 +115,8 @@ export class MoodVideoRecorder {
     try {
       recorder = new MediaRecorder(combined, {
         mimeType,
-        videoBitsPerSecond: 5_000_000,
-        audioBitsPerSecond: 128_000,
+        videoBitsPerSecond,
+        audioBitsPerSecond,
       });
     } catch {
       for (const track of videoStream.getTracks()) {

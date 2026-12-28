@@ -1,6 +1,6 @@
 import type { AppStore } from '../app/store';
-import { AXES, describeAxis } from '../domain/recipe';
 import type { AxisKey, MoodRecipe } from '../domain/types';
+import { axisHigh, axisLabel, axisLow, describeAxisText } from '../i18n/labels';
 import { el } from './dom';
 
 export type AxisValues = Record<AxisKey, number>;
@@ -33,9 +33,9 @@ export function createSliders(store: AppStore): SlidersHandle {
     row: HTMLElement;
   }> = [];
 
-  for (const axis of AXES) {
-    const id = SLIDER_IDS[axis.key];
-    const initial = store.state.recipe[axis.key];
+  for (const axisKey of AXIS_KEYS) {
+    const id = SLIDER_IDS[axisKey];
+    const initial = store.state.recipe[axisKey];
     const input = el('input', {
       class: 'slider',
       attrs: {
@@ -45,11 +45,11 @@ export function createSliders(store: AppStore): SlidersHandle {
         max: 100,
         step: 1,
         value: initial,
-        'aria-valuetext': describeAxis(axis.key, initial),
+        'aria-valuetext': describeAxisText(axisKey, initial),
       },
       on: {
         input: () => {
-          store.setAxis(axis.key, Number(input.value));
+          store.setAxis(axisKey, Number(input.value));
         },
       },
     });
@@ -61,25 +61,38 @@ export function createSliders(store: AppStore): SlidersHandle {
     });
     const row = el(
       'div',
-      { class: 'slider-row', dataset: { axis: axis.key } },
-      el('div', { class: 'slider-head' }, el('label', { class: 'slider-label', attrs: { for: id }, text: axis.label }), output),
+      { class: 'slider-row', dataset: { axis: axisKey } },
+      el(
+        'div',
+        { class: 'slider-head' },
+        el('label', { class: 'slider-label', attrs: { for: id }, text: axisLabel(axisKey) }),
+        output,
+      ),
       el(
         'div',
         { class: 'slider-line' },
-        el('span', { class: 'slider-end slider-end-low', attrs: { 'aria-hidden': 'true' }, text: axis.low }),
+        el('span', {
+          class: 'slider-end slider-end-low',
+          attrs: { 'aria-hidden': 'true' },
+          text: axisLow(axisKey),
+        }),
         input,
-        el('span', { class: 'slider-end slider-end-high', attrs: { 'aria-hidden': 'true' }, text: axis.high }),
+        el('span', {
+          class: 'slider-end slider-end-high',
+          attrs: { 'aria-hidden': 'true' },
+          text: axisHigh(axisKey),
+        }),
       ),
     );
     root.appendChild(row);
-    entries.push({ axis: axis.key, input, output, row });
+    entries.push({ axis: axisKey, input, output, row });
   }
 
   const sync = (recipe: MoodRecipe): void => {
     for (const entry of entries) {
       const value = recipe[entry.axis];
       if (entry.input.value !== String(value)) entry.input.value = String(value);
-      entry.input.setAttribute('aria-valuetext', describeAxis(entry.axis, value));
+      entry.input.setAttribute('aria-valuetext', describeAxisText(entry.axis, value));
       entry.input.style.setProperty('--val', `${value}%`);
       entry.row.style.setProperty('--val', `${value}%`);
       entry.output.textContent = String(value);

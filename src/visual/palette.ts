@@ -1,6 +1,9 @@
 import { moodName } from '../domain/name';
 import { clampAxis } from '../domain/recipe';
-import type { MoodRecipe, WeatherKind } from '../domain/types';
+import type { Locale, MoodRecipe, WeatherKind } from '../domain/types';
+import { weatherOf } from '../domain/weather';
+
+export { weatherOf };
 
 export type Rgb = [number, number, number];
 
@@ -71,15 +74,10 @@ function axes(recipe: Pick<MoodRecipe, 'temperature' | 'brightness' | 'weight'>)
   };
 }
 
-/** 무게·밝기·온도 조건으로 날씨 종류를 정한다. */
-export function weatherOf(recipe: Pick<MoodRecipe, 'temperature' | 'brightness' | 'weight'>): WeatherKind {
-  const { t, b, w } = axes(recipe);
-  if (w >= 0.5) return t < 0.15 ? 'snow' : 'rain';
-  return b < 0.35 ? 'cloudy' : 'clear';
-}
-
 /** 슬라이더 축 → 장면 색. 차가움(청록·남색) ↔ 따뜻함(주황·복숭아), 어두움 ↔ 환함. */
-export function sceneColors(recipe: Pick<MoodRecipe, 'temperature' | 'brightness' | 'weight'> | MoodRecipe): SceneColors {
+export function sceneColors(
+  recipe: Pick<MoodRecipe, 'temperature' | 'brightness' | 'weight'> | MoodRecipe,
+): SceneColors {
   const { t, b, w } = axes(recipe);
   const cold = {
     top: mixRgb(hexToRgb(COLD_DARK.top), hexToRgb(COLD_BRIGHT.top), b),
@@ -99,10 +97,23 @@ export function sceneColors(recipe: Pick<MoodRecipe, 'temperature' | 'brightness
   };
 }
 
-export function sceneRgb(recipe: MoodRecipe): SceneRgb {
+const SKY_NAMES: Record<Locale, { navy: string; teal: string; violet: string; peach: string }> = {
+  ko: { navy: '남색', teal: '청록', violet: '보랏빛', peach: '복숭아빛' },
+  en: { navy: 'Navy', teal: 'Teal', violet: 'Violet', peach: 'Peach' },
+  ja: { navy: '紺色', teal: '青緑', violet: '紫がかった', peach: '桃色' },
+};
+
+const WEATHER_LABELS: Record<Locale, Record<WeatherKind, string>> = {
+  ko: { rain: '비', snow: '눈', cloudy: '구름', clear: '맑음' },
+  en: { rain: 'Rain', snow: 'Snow', cloudy: 'Cloudy', clear: 'Clear' },
+  ja: { rain: '雨', snow: '雪', cloudy: 'くもり', clear: '晴れ' },
+};
+
+export function sceneRgb(recipe: MoodRecipe, locale: Locale = 'ko'): SceneRgb {
   const colors = sceneColors(recipe);
   const { t, b } = axes(recipe);
-  const skyName = t < 0.5 ? (b < 0.5 ? '남색' : '청록') : b < 0.5 ? '보랏빛' : '복숭아빛';
+  const names = SKY_NAMES[locale] ?? SKY_NAMES.ko;
+  const skyName = t < 0.5 ? (b < 0.5 ? names.navy : names.teal) : b < 0.5 ? names.violet : names.peach;
   const weather = weatherOf(recipe);
   return {
     ...colors,
@@ -114,21 +125,18 @@ export function sceneRgb(recipe: MoodRecipe): SceneRgb {
   };
 }
 
-const WEATHER_LABEL: Record<WeatherKind, string> = {
-  rain: '비',
-  snow: '눈',
-  cloudy: '구름',
-  clear: '맑음',
-};
-
-export function weatherLabel(weather: WeatherKind): string {
-  return WEATHER_LABEL[weather];
+export function weatherLabel(weather: WeatherKind, locale: Locale = 'ko'): string {
+  return (WEATHER_LABELS[locale] ?? WEATHER_LABELS.ko)[weather];
 }
 
-/** 스크린리더·카드용 장면 설명: "남색 하늘, 비, 축축한 새벽" */
-export function sceneDescription(recipe: MoodRecipe): string {
-  const info = sceneRgb(recipe);
-  return `${info.skyName} 하늘, ${WEATHER_LABEL[info.weather]}, ${moodName(recipe)}`;
+/** 스크린리더·카드용 장면 설명: "남색 하늘, 비, 축축한 새벽" (로케일별 문형) */
+export function sceneDescription(recipe: MoodRecipe, locale: Locale = 'ko'): string {
+  const info = sceneRgb(recipe, locale);
+  const weather = weatherLabel(info.weather, locale);
+  const name = moodName(recipe, locale);
+  if (locale === 'en') return `${info.skyName} sky, ${weather.toLowerCase()}, ${name}`;
+  if (locale === 'ja') return `${info.skyName}の空、${weather}、${name}`;
+  return `${info.skyName} 하늘, ${weather}, ${name}`;
 }
 
 /** CSS 그라데이션 문자열(썸네일 공용). */

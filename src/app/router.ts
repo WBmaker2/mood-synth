@@ -1,21 +1,27 @@
 import { decodeShare, encodeShare } from '../domain/share';
-import type { MoodRecipe, ViewId } from '../domain/types';
+import type { MoodRecipe } from '../domain/types';
+
+export type NamedView =
+  'studio' | 'list' | 'calendar' | 'received' | 'teacher' | 'classroom' | 'radio' | 'about' | 'settings';
 
 export type Route =
-  | { view: 'studio' | 'list' | 'calendar' | 'received' | 'teacher' | 'settings' }
+  | { view: NamedView }
   | { view: 'share'; recipe: MoodRecipe; code: string }
   | { view: 'studio'; invalidShare: true };
 
-const NAMED_VIEWS: readonly Exclude<ViewId, 'share'>[] = [
+const NAMED_VIEWS: readonly NamedView[] = [
   'studio',
   'list',
   'calendar',
   'received',
   'teacher',
+  'classroom',
+  'radio',
+  'about',
   'settings',
 ];
 
-export function routeHash(view: Exclude<ViewId, 'share'>): string {
+export function routeHash(view: NamedView): string {
   return `#${view}`;
 }
 
@@ -33,7 +39,7 @@ export function parseRoute(hash: string): Route {
   }
 
   if ((NAMED_VIEWS as readonly string[]).includes(body)) {
-    return { view: body as Exclude<ViewId, 'share'> };
+    return { view: body as NamedView };
   }
 
   return { view: 'studio' };

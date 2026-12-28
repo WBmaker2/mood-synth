@@ -27,12 +27,20 @@ export function fillPinkNoise(out: Float32Array, seed: number): void {
   }
 }
 
-/** 2초 루프 핑크 노이즈 버퍼(기본). */
+/** 2초 루프 핑크 노이즈 버퍼(기본). 끝 0.08초를 시작 구간과 교차 혼합해 루프 이음매를 부드럽게 한다. */
 export function createPinkNoiseBuffer(ctx: BaseAudioContext, seconds = 2, seed = 1): AudioBuffer {
   const sampleRate = ctx.sampleRate || 44100;
   const length = Math.max(1, Math.floor(sampleRate * Math.max(0.05, seconds)));
   const buffer = ctx.createBuffer(1, length, sampleRate);
-  fillPinkNoise(buffer.getChannelData(0), seed);
+  const data = buffer.getChannelData(0);
+  fillPinkNoise(data, seed);
+  const fade = Math.min(Math.floor(sampleRate * 0.08), Math.floor(length / 4));
+  if (fade > 1) {
+    for (let i = 0; i < fade; i += 1) {
+      const w = i / fade;
+      data[length - fade + i] = data[length - fade + i]! * (1 - w) + data[i]! * w;
+    }
+  }
   return buffer;
 }
 
@@ -40,12 +48,7 @@ export function createPinkNoiseBuffer(ctx: BaseAudioContext, seconds = 2, seed =
  * 2.5초 지수 감쇠 노이즈 임펄스 응답(2채널). 외부 IR 파일 없이 리버브를 만든다.
  * 살짝 저역으로 다듬어 금속성 없는 부드러운 잔향을 만든다.
  */
-export function createReverbImpulse(
-  ctx: BaseAudioContext,
-  seconds = 2.5,
-  decay = 3,
-  seed = 1,
-): AudioBuffer {
+export function createReverbImpulse(ctx: BaseAudioContext, seconds = 2.5, decay = 3, seed = 1): AudioBuffer {
   const sampleRate = ctx.sampleRate || 44100;
   const length = Math.max(1, Math.floor(sampleRate * Math.max(0.1, seconds)));
   const buffer = ctx.createBuffer(2, length, sampleRate);

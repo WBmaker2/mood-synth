@@ -28,10 +28,26 @@ export const DEFAULT_RECIPE: MoodRecipe = {
 };
 
 export const PRESETS: readonly Preset[] = [
-  { id: 'quiet-dawn', name: '고요한 새벽', recipe: { energy: 18, temperature: 22, brightness: 32, weight: 38 } },
-  { id: 'sunny-afternoon', name: '햇살 오후', recipe: { energy: 62, temperature: 78, brightness: 82, weight: 30 } },
-  { id: 'rainy-alley', name: '비 오는 골목', recipe: { energy: 30, temperature: 30, brightness: 28, weight: 72 } },
-  { id: 'starry-night', name: '별 보는 밤', recipe: { energy: 22, temperature: 18, brightness: 14, weight: 40 } },
+  {
+    id: 'quiet-dawn',
+    name: '고요한 새벽',
+    recipe: { energy: 18, temperature: 22, brightness: 32, weight: 38 },
+  },
+  {
+    id: 'sunny-afternoon',
+    name: '햇살 오후',
+    recipe: { energy: 62, temperature: 78, brightness: 82, weight: 30 },
+  },
+  {
+    id: 'rainy-alley',
+    name: '비 오는 골목',
+    recipe: { energy: 30, temperature: 30, brightness: 28, weight: 72 },
+  },
+  {
+    id: 'starry-night',
+    name: '별 보는 밤',
+    recipe: { energy: 22, temperature: 18, brightness: 14, weight: 40 },
+  },
 ];
 
 /** 0~100 정수로 클램프. 숫자가 아니거나 NaN이면 fallback. */

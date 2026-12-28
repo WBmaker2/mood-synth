@@ -43,7 +43,10 @@ const FOCUSABLE_SELECTOR = [
 
 function focusableIn(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (node) => !node.hasAttribute('hidden') && node.getAttribute('aria-hidden') !== 'true' && node.getClientRects().length > 0,
+    (node) =>
+      !node.hasAttribute('hidden') &&
+      node.getAttribute('aria-hidden') !== 'true' &&
+      node.getClientRects().length > 0,
   );
 }
 
@@ -167,9 +170,21 @@ export function openModal(opts: ModalOptions): ModalHandle {
   return handle;
 }
 
+let closingAllModals = false;
+
+/** closeAllModals()로 닫히는 중인지(라우트 전환 등). 사용자가 닫은 경우와 구분할 때 쓴다. */
+export function isClosingAllModals(): boolean {
+  return closingAllModals;
+}
+
 /** 라우트 전환 등에서 열린 모달을 모두 닫는다(확인 대화상자는 false로 마무리). */
 export function closeAllModals(): void {
-  for (const handle of [...openModals].reverse()) handle.close();
+  closingAllModals = true;
+  try {
+    for (const handle of [...openModals].reverse()) handle.close();
+  } finally {
+    closingAllModals = false;
+  }
 }
 
 export interface ConfirmOptions {
@@ -206,7 +221,11 @@ export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
         },
       },
     });
-    const body = el('div', { class: 'confirm-body' }, el('p', { class: 'confirm-message', text: opts.message }));
+    const body = el(
+      'div',
+      { class: 'confirm-body' },
+      el('p', { class: 'confirm-message', text: opts.message }),
+    );
     const handle: ModalHandle = openModal({
       title: opts.title,
       body,
